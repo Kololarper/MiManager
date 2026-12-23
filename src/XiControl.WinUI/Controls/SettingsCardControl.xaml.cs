@@ -1,0 +1,111 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace XiControl.WinUI.Controls;
+
+public sealed partial class SettingsCardControl : UserControl
+{
+    private readonly Action? _onClick;
+
+    public SettingsCardControl(
+        string title,
+        string? description = null,
+        UIElement? rightControl = null,
+        string? glyph = null,
+        bool isSubtleChild = false,
+        Action? onClick = null,
+        string? actionGlyph = "\uE76C",
+        UIElement? customIcon = null)
+    {
+        _onClick = onClick;
+        InitializeComponent();
+
+        if (onClick is not null)
+        {
+            CardRoot.Visibility = Visibility.Collapsed;
+            CardButton.Visibility = Visibility.Visible;
+
+            BtnTitleText.Text = title;
+            if (!string.IsNullOrWhiteSpace(description))
+            {
+                BtnDescriptionText.Text = description;
+                BtnDescriptionText.Visibility = Visibility.Visible;
+            }
+            if (customIcon is not null)
+            {
+                BtnCustomIconPresenter.Content = customIcon;
+                BtnCustomIconPresenter.Visibility = Visibility.Visible;
+            }
+            else if (!string.IsNullOrEmpty(glyph))
+            {
+                BtnIcon.Glyph = glyph;
+                BtnIcon.Visibility = Visibility.Visible;
+            }
+            if (rightControl is not null)
+            {
+                BtnRightPresenter.Content = rightControl;
+            }
+            ActionChevron.Glyph = string.IsNullOrEmpty(actionGlyph) ? "\uE76C" : actionGlyph;
+
+            if (isSubtleChild)
+            {
+                CardButton.MinHeight = 52;
+                CardButton.Padding = new Thickness(40, 10, 16, 10);
+                CardButton.CornerRadius = new CornerRadius(0);
+                CardButton.BorderThickness = new Thickness(0, 1, 0, 0);
+            }
+            return;
+        }
+
+        TitleText.Text = title;
+
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            DescriptionText.Text = description;
+            DescriptionText.Visibility = Visibility.Visible;
+        }
+
+        if (customIcon is not null)
+        {
+            CustomIconPresenter.Content = customIcon;
+            CustomIconPresenter.Visibility = Visibility.Visible;
+        }
+        else if (!string.IsNullOrEmpty(glyph))
+        {
+            CardIcon.Glyph = glyph;
+            CardIcon.Visibility = Visibility.Visible;
+        }
+
+        if (rightControl is not null)
+        {
+            RightPresenter.Content = rightControl;
+        }
+
+        if (isSubtleChild)
+        {
+            CardRoot.MinHeight = 52;
+            CardRoot.Padding = new Thickness(40, 10, 16, 10);
+            CardRoot.CornerRadius = new CornerRadius(0);
+            CardRoot.BorderThickness = new Thickness(0, 1, 0, 0);
+        }
+    }
+
+    public SettingsCardControl SetCustomIcon(UIElement icon)
+    {
+        if (_onClick is not null)
+        {
+            BtnIcon.Visibility = Visibility.Collapsed;
+            BtnCustomIconPresenter.Content = icon;
+            BtnCustomIconPresenter.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CardIcon.Visibility = Visibility.Collapsed;
+            CustomIconPresenter.Content = icon;
+            CustomIconPresenter.Visibility = Visibility.Visible;
+        }
+        return this;
+    }
+
+    private void OnCardButtonClick(object sender, RoutedEventArgs e) => _onClick?.Invoke();
+}

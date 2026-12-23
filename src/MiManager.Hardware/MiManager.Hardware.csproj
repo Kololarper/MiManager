@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>MiManager.Hardware</RootNamespace>
+    <AssemblyName>MiHardwareService</AssemblyName>
+    <AssemblyTitle>Mi Hardware Service</AssemblyTitle>
+    <Product>Mi Manager</Product>
+    <Version>0.8.3</Version>
+    <ApplicationIcon>Assets\mi-hardware-service.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Threading.AccessControl" Version="8.0.0" />
+    <ProjectReference Include="..\XiControl.Core\XiControl.Core.csproj" />
+  </ItemGroup>
+
+</Project>

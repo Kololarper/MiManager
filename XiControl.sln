@@ -1,0 +1,67 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{A1111111-1111-1111-1111-111111111111}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XiControl.Core", "src\XiControl.Core\XiControl.Core.csproj", "{B2222222-2222-2222-2222-222222222222}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XiControl.WinUI", "src\XiControl.WinUI\XiControl.WinUI.csproj", "{C3333333-3333-3333-3333-333333333333}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{D4444444-4444-4444-4444-444444444444}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XiControl.Core.Tests", "tests\XiControl.Core.Tests\XiControl.Core.Tests.csproj", "{E5555555-5555-5555-5555-555555555555}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiManager.Installer.Core", "src\MiManager.Installer.Core\MiManager.Installer.Core.csproj", "{F6666666-6666-6666-6666-666666666666}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiManager.Installer", "src\MiManager.Installer\MiManager.Installer.csproj", "{A7777777-7777-7777-7777-777777777777}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiManager.Installer.Tests", "tests\MiManager.Installer.Tests\MiManager.Installer.Tests.csproj", "{B8888888-8888-8888-8888-888888888888}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiManager.Hardware", "src\MiManager.Hardware\MiManager.Hardware.csproj", "{C9999999-9999-9999-9999-999999999999}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B2222222-2222-2222-2222-222222222222}.Debug|x64.ActiveCfg = Debug|x64
+		{B2222222-2222-2222-2222-222222222222}.Debug|x64.Build.0 = Debug|x64
+		{B2222222-2222-2222-2222-222222222222}.Release|x64.ActiveCfg = Release|x64
+		{B2222222-2222-2222-2222-222222222222}.Release|x64.Build.0 = Release|x64
+		{C3333333-3333-3333-3333-333333333333}.Debug|x64.ActiveCfg = Debug|x64
+		{C3333333-3333-3333-3333-333333333333}.Debug|x64.Build.0 = Debug|x64
+		{C3333333-3333-3333-3333-333333333333}.Release|x64.ActiveCfg = Release|x64
+		{C3333333-3333-3333-3333-333333333333}.Release|x64.Build.0 = Release|x64
+		{E5555555-5555-5555-5555-555555555555}.Debug|x64.ActiveCfg = Debug|x64
+		{E5555555-5555-5555-5555-555555555555}.Debug|x64.Build.0 = Debug|x64
+		{E5555555-5555-5555-5555-555555555555}.Release|x64.ActiveCfg = Release|x64
+		{E5555555-5555-5555-5555-555555555555}.Release|x64.Build.0 = Release|x64
+		{F6666666-6666-6666-6666-666666666666}.Debug|x64.ActiveCfg = Debug|x64
+		{F6666666-6666-6666-6666-666666666666}.Debug|x64.Build.0 = Debug|x64
+		{F6666666-6666-6666-6666-666666666666}.Release|x64.ActiveCfg = Release|x64
+		{F6666666-6666-6666-6666-666666666666}.Release|x64.Build.0 = Release|x64
+		{A7777777-7777-7777-7777-777777777777}.Debug|x64.ActiveCfg = Debug|x64
+		{A7777777-7777-7777-7777-777777777777}.Debug|x64.Build.0 = Debug|x64
+		{A7777777-7777-7777-7777-777777777777}.Release|x64.ActiveCfg = Release|x64
+		{A7777777-7777-7777-7777-777777777777}.Release|x64.Build.0 = Release|x64
+		{B8888888-8888-8888-8888-888888888888}.Debug|x64.ActiveCfg = Debug|x64
+		{B8888888-8888-8888-8888-888888888888}.Debug|x64.Build.0 = Debug|x64
+		{B8888888-8888-8888-8888-888888888888}.Release|x64.ActiveCfg = Release|x64
+		{B8888888-8888-8888-8888-888888888888}.Release|x64.Build.0 = Release|x64
+		{C9999999-9999-9999-9999-999999999999}.Debug|x64.ActiveCfg = Debug|x64
+		{C9999999-9999-9999-9999-999999999999}.Debug|x64.Build.0 = Debug|x64
+		{C9999999-9999-9999-9999-999999999999}.Release|x64.ActiveCfg = Release|x64
+		{C9999999-9999-9999-9999-999999999999}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{B2222222-2222-2222-2222-222222222222} = {A1111111-1111-1111-1111-111111111111}
+		{C3333333-3333-3333-3333-333333333333} = {A1111111-1111-1111-1111-111111111111}
+		{F6666666-6666-6666-6666-666666666666} = {A1111111-1111-1111-1111-111111111111}
+		{A7777777-7777-7777-7777-777777777777} = {A1111111-1111-1111-1111-111111111111}
+		{E5555555-5555-5555-5555-555555555555} = {D4444444-4444-4444-4444-444444444444}
+		{B8888888-8888-8888-8888-888888888888} = {D4444444-4444-4444-4444-444444444444}
+		{C9999999-9999-9999-9999-999999999999} = {A1111111-1111-1111-1111-111111111111}
+	EndGlobalSection
+EndGlobal

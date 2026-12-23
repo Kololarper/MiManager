@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="XiControl.WinUI.Views.QuickPanel.QuickPanelWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Mi Manager Quick Settings">
+
+    <Grid x:Name="RootLayer" Background="Transparent" KeyDown="OnRootKeyDown">
+        <Border
+            x:Name="RootBorder"
+            Padding="0"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            UseLayoutRounding="True"
+            Background="Transparent"
+            BorderThickness="1"
+            CornerRadius="8">
+
+            <Grid RowDefinitions="*,Auto">
+                <!-- Row 0: Dual Pre-Prepared Layers (Normal View anchored to bottom + Edit View) -->
+                <Grid x:Name="ContentViewport" Grid.Row="0">
+                    <ScrollViewer
+                        x:Name="NormalScroller"
+                        VerticalAlignment="Bottom"
+                        MaxHeight="580"
+                        HorizontalScrollMode="Disabled"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel
+                            x:Name="NormalModulesHost"
+                            Padding="18,16,18,14"
+                            Spacing="12"
+                            Background="Transparent" />
+                    </ScrollViewer>
+
+                    <Grid
+                        x:Name="EditLayerRoot"
+                        RowDefinitions="Auto,*"
+                        Visibility="Collapsed"
+                        Opacity="0"
+                        IsHitTestVisible="False">
+                        <Border
+                            x:Name="EditHeaderBorder"
+                            Grid.Row="0"
+                            Padding="18,11,14,10"
+                            BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                <TextBlock
+                                    x:Name="EditHeaderTitle"
+                                    FontSize="13"
+                                    FontWeight="SemiBold"
+                                    VerticalAlignment="Center"
+                                    TextTrimming="CharacterEllipsis" />
+                                <Button
+                                    x:Name="ResetModulesButton"
+                                    Grid.Column="1"
+                                    Padding="10,4"
+                                    FontSize="12"
+                                    CornerRadius="6"
+                                    VerticalAlignment="Center"
+                                    Click="OnResetModulesClicked" />
+                                <Button
+                                    x:Name="DoneEditButton"
+                                    Grid.Column="2"
+                                    Padding="12,4"
+                                    FontSize="12"
+                                    CornerRadius="6"
+                                    FontWeight="SemiBold"
+                                    VerticalAlignment="Center"
+                                    Click="OnEditModulesClicked" />
+                            </Grid>
+                        </Border>
+
+                        <ScrollViewer
+                            x:Name="EditScroller"
+                            Grid.Row="1"
+                            MaxHeight="540"
+                            HorizontalScrollMode="Disabled"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="EditBodyStack">
+                                <StackPanel
+                                    x:Name="EditModulesHost"
+                                    Padding="18,14,18,14"
+                                    Spacing="12"
+                                    Background="Transparent" />
+
+                                <Border
+                                    x:Name="AvailableTrayBorder"
+                                    BorderThickness="0,1,0,0">
+                                    <StackPanel x:Name="DrawerHost" Padding="18,12,18,14" Spacing="8" />
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+
+                <!-- Permanent Stationary Windows 11 48px Footer Well -->
+                <Border
+                    x:Name="FooterBar"
+                    Grid.Row="1"
+                    Height="48"
+                    Padding="18,0,12,0"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,8,8">
+                    <Grid x:Name="StandardFooter" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon
+                                x:Name="BatteryGlyph"
+                                Glyph="&#xE83F;"
+                                FontSize="15"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="BatteryStatusText"
+                                FontSize="12"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Button
+                            x:Name="EditModulesButton"
+                            Grid.Column="1"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="6"
+                            Click="OnEditModulesClicked">
+                            <FontIcon x:Name="EditModulesIcon" Glyph="&#xE70F;" FontSize="14" />
+                        </Button>
+
+                        <Button
+                            x:Name="MonitorButton"
+                            Grid.Column="2"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="6"
+                            Click="OnMonitorClicked">
+                            <FontIcon x:Name="MonitorIcon" Glyph="&#xE9D9;" FontSize="14" />
+                        </Button>
+
+                        <Button
+                            x:Name="SettingsButton"
+                            Grid.Column="3"
+                            Width="34"
+                            Height="34"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="6"
+                            Click="OnSettingsClicked">
+                            <FontIcon x:Name="SettingsIcon" Glyph="&#xE713;" FontSize="14" />
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Pointer-driven floating drag ghost overlay -->
+        <Canvas x:Name="DragOverlayCanvas" IsHitTestVisible="False" />
+    </Grid>
+</Window>

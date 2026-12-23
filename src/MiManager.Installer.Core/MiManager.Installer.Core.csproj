@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>MiManager.Installer.Core</RootNamespace>
+    <AssemblyName>MiManager.Installer.Core</AssemblyName>
+    <Version>0.8.3</Version>
+    <Product>Mi Manager Setup</Product>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiManager-Setup" />
+    <InternalsVisibleTo Include="MiManager.Installer.Tests" />
+  </ItemGroup>
+
+</Project>

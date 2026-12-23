@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>MiManager.Installer</RootNamespace>
+    <AssemblyName>MiManager-Setup</AssemblyName>
+    <AssemblyTitle>Mi Manager Setup</AssemblyTitle>
+    <Product>Mi Manager Setup</Product>
+    <Version>0.8.3</Version>
+    <ApplicationIcon>..\XiControl.WinUI\Assets\mi-manager.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiManager.Installer.Core\MiManager.Installer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\XiControl.WinUI\Assets\mi-manager.png" Link="Assets\mi-manager.png" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('Payload\payload.zip')">
+    <EmbeddedResource Include="Payload\payload.zip" LogicalName="payload.zip" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('Payload\dotnet-runtime-8-win-x64.exe')">
+    <EmbeddedResource Include="Payload\dotnet-runtime-8-win-x64.exe" LogicalName="dotnet-runtime-8-win-x64.exe" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('Payload\payload-manifest.json')">
+    <EmbeddedResource Include="Payload\payload-manifest.json" LogicalName="payload-manifest.json" />
+  </ItemGroup>
+
+</Project>

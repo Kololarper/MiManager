@@ -1,0 +1,12 @@
+namespace XiControl.Diagnostics;
+
+/// <summary>
+/// Public logging facade for <c>XiControl.WinUI</c> wrapping internal upstream <see cref="Log"/>.
+/// Allows dropping <c>InternalsVisibleTo("MiManager")</c> from <c>XiControl.Core.csproj</c>.
+/// </summary>
+public static class AppLog
+{
+    public static bool Enabled => Log.Enabled;
+    public static void Write(string message) => Log.Write(message);
+    public static void Ex(string where, Exception ex) => Log.Ex(where, ex);
+}

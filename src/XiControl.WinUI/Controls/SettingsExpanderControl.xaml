@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="XiControl.WinUI.Controls.SettingsExpanderControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalAlignment="Stretch">
+
+    <Border
+        HorizontalAlignment="Stretch"
+        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        BorderThickness="1"
+        CornerRadius="4">
+
+        <StackPanel HorizontalAlignment="Stretch">
+            <!-- Top Header Row (Full width, never collapses star column) -->
+            <Grid
+                x:Name="HeaderBar"
+                MinHeight="64"
+                Padding="16,12,12,12"
+                ColumnDefinitions="Auto,*,Auto,Auto"
+                ColumnSpacing="14"
+                Background="Transparent"
+                Tapped="OnHeaderTapped">
+
+                <FontIcon
+                    x:Name="HeaderIcon"
+                    Grid.Column="0"
+                    FontSize="18"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed" />
+                <ContentPresenter
+                    x:Name="HeaderCustomIconPresenter"
+                    Grid.Column="0"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed" />
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        x:Name="TitleText"
+                        FontSize="14"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="DescriptionText"
+                        FontSize="12"
+                        LineHeight="16"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
+
+                <ContentPresenter
+                    x:Name="HeaderRightPresenter"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Tapped="OnRightControlTapped" />
+
+                <Button
+                    x:Name="ChevronButton"
+                    Grid.Column="3"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    CornerRadius="4"
+                    VerticalAlignment="Center"
+                    Click="OnChevronClicked">
+                    <FontIcon
+                        x:Name="ChevronIcon"
+                        Glyph="&#xE70D;"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
+            </Grid>
+
+            <!-- Collapsible Secondary Items Container -->
+            <Border
+                x:Name="ItemsBorder"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                CornerRadius="0,0,4,4"
+                Visibility="Collapsed">
+                <StackPanel x:Name="ItemsPanel" HorizontalAlignment="Stretch" />
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

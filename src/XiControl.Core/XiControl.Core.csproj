@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>XiControl</RootNamespace>
+    <AssemblyName>XiControl.Core</AssemblyName>
+    <Version>0.8.3</Version>
+    <Product>Mi Manager</Product>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XiControl.Core.Tests" />
+    <InternalsVisibleTo Include="XiControl.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" />
+    <PackageReference Include="Svg" Version="3.4.7" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="System.Windows.Extensions" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- Link untouched upstream non-UI backend & pure controller files directly (HTTP API excluded, rebranded AppPaths & StartMenuShortcut replaced by Shims) -->
+  <ItemGroup>
+    <Compile Include="..\..\upstream\src\Log.cs" Link="Upstream\Log.cs" />
+    <Compile Include="..\..\upstream\src\Config\**\*.cs"
+             Exclude="..\..\upstream\src\Config\AppPaths.cs"
+             Link="Upstream\Config\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\upstream\src\Input\**\*.cs" Link="Upstream\Input\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\upstream\src\Localization\**\*.cs" Link="Upstream\Localization\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\upstream\src\Wmi\**\*.cs" Link="Upstream\Wmi\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\upstream\src\SystemIntegration\**\*.cs"
+             Exclude="..\..\upstream\src\SystemIntegration\IAppTimer.cs;..\..\upstream\src\SystemIntegration\IPowerEvents.cs;..\..\upstream\src\SystemIntegration\StartMenuShortcut.cs;..\..\upstream\src\SystemIntegration\ApiRouter.cs;..\..\upstream\src\SystemIntegration\ApiSettings.cs;..\..\upstream\src\SystemIntegration\HttpApi.cs;..\..\upstream\src\SystemIntegration\Webhook.cs"
+             Link="Upstream\SystemIntegration\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\upstream\src\Ui\AppController.cs" Link="Upstream\Ui\AppController.cs" />
+    <Compile Include="..\..\upstream\src\Ui\TrayIconController.cs" Link="Upstream\Ui\TrayIconController.cs" />
+    <Compile Include="..\..\upstream\src\Ui\TrayIcons.cs" Link="Upstream\Ui\TrayIcons.cs" />
+    <Compile Include="..\..\upstream\src\Ui\SvgIcons.cs" Link="Upstream\Ui\SvgIcons.cs" />
+    <Compile Include="..\..\upstream\src\Ui\ModeUi.cs" Link="Upstream\Ui\ModeUi.cs" />
+    <Compile Include="..\..\upstream\src\Ui\UiNav.cs" Link="Upstream\Ui\UiNav.cs" />
+  </ItemGroup>
+
+  <!-- Embed upstream SVG icons, WAV jingles, upstream EN/RU/ZH translations + our ES/FR translations -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\upstream\assets\svg\**\*.svg" LogicalName="svg.%(Filename).svg" />
+    <EmbeddedResource Include="..\..\upstream\assets\sound\**\*.wav" LogicalName="sound.%(Filename).wav" />
+    <EmbeddedResource Include="..\..\upstream\src\Localization\lang\*.json" LogicalName="lang.%(Filename).json" />
+    <EmbeddedResource Include="Localization\lang\*.json" LogicalName="lang.%(Filename).json" />
+  </ItemGroup>
+
+</Project>

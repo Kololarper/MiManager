@@ -1,0 +1,318 @@
+<Window x:Class="MiManager.Installer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mi Manager Setup"
+        Width="568"
+        SizeToContent="Height"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="{StaticResource AppFontFamily}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        Background="{DynamicResource WindowFallbackBackgroundBrush}">
+
+    <Grid Margin="24,18,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Branding Header -->
+        <Grid Grid.Row="0" Margin="0,2,0,18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0"
+                    Width="52" Height="52"
+                    CornerRadius="12"
+                    Margin="0,0,14,0"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1">
+                <Image Source="pack://application:,,,/Assets/mi-manager.png"
+                       Width="40" Height="40"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+            </Border>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="Mi Manager"
+                           FontFamily="{StaticResource AppDisplayFontFamily}"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock x:Name="SubtitleText"
+                           Margin="0,2,0,0"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Text="Xiaomi &amp; Redmi Laptop Control • Version 0.2.5.1" />
+            </StackPanel>
+
+            <Border x:Name="StatusBadge"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    CornerRadius="12"
+                    Padding="10,4"
+                    Background="{DynamicResource BadgeNeutralBgBrush}">
+                <TextBlock x:Name="StatusBadgeText"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Text="Checking..." />
+            </Border>
+        </Grid>
+
+        <!-- 2. Install Location Card -->
+        <Border Grid.Row="1"
+                Margin="0,0,0,12"
+                Padding="14,12"
+                CornerRadius="8"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1">
+            <StackPanel>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Install location"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="LocationHintText"
+                               Grid.Column="1"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Text="Optional — defaults to Program Files" />
+                </Grid>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="InstallPathBox"
+                             Grid.Column="0"
+                             Margin="0,0,8,0"
+                             Style="{StaticResource FluentTextBoxStyle}" />
+                    <Button x:Name="BrowseBtn"
+                            Grid.Column="1"
+                            Content="Browse..."
+                            MinWidth="88"
+                            Style="{StaticResource FluentSecondaryButtonStyle}"
+                            Click="OnBrowseClick" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- 3. Primary Actions -->
+        <Border Grid.Row="2"
+                Margin="0,0,0,12"
+                Padding="14,12"
+                CornerRadius="8"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="InstallBtn"
+                        Grid.Column="0"
+                        Content="Install"
+                        Style="{StaticResource FluentAccentButtonStyle}"
+                        Click="OnInstallClick" />
+
+                <Button x:Name="RepairBtn"
+                        Grid.Column="2"
+                        Content="Repair"
+                        MinWidth="84"
+                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                        Click="OnRepairClick" />
+
+                <Button x:Name="FactoryResetBtn"
+                        Grid.Column="4"
+                        Content="Factory Reset"
+                        MinWidth="112"
+                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                        Click="OnFactoryResetClick" />
+
+                <Button x:Name="UninstallBtn"
+                        Grid.Column="6"
+                        Content="Uninstall"
+                        MinWidth="88"
+                        Style="{StaticResource FluentDangerButtonStyle}"
+                        Click="OnUninstallClick" />
+            </Grid>
+        </Border>
+
+        <!-- 4. Active Progress Area -->
+        <Border x:Name="ProgressPanel"
+                Grid.Row="3"
+                Margin="0,0,0,12"
+                Padding="14,12"
+                CornerRadius="8"
+                Visibility="Collapsed"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1">
+            <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StageText"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Text="Preparing..." />
+                    <Button x:Name="CancelOpBtn"
+                            Grid.Column="1"
+                            Content="Cancel"
+                            Padding="10,2"
+                            MinHeight="24"
+                            FontSize="12"
+                            Style="{StaticResource FluentSecondaryButtonStyle}"
+                            Click="OnCancelOpClick" />
+                </Grid>
+
+                <ProgressBar x:Name="OperationProgress"
+                             Style="{StaticResource FluentProgressBarStyle}"
+                             Minimum="0" Maximum="100" Value="0" />
+
+                <TextBlock x:Name="StageDetailText"
+                           Margin="0,6,0,0"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+
+        <!-- 5. Result / Error InfoBar -->
+        <Border x:Name="ResultBanner"
+                Grid.Row="4"
+                Margin="0,0,0,12"
+                Padding="14,12"
+                CornerRadius="8"
+                Visibility="Collapsed"
+                Background="{DynamicResource InfoSuccessBgBrush}"
+                BorderBrush="{DynamicResource InfoSuccessBorderBrush}"
+                BorderThickness="1">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <TextBlock x:Name="ResultTitleText"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="ResultMessageText"
+                               Margin="0,3,0,0"
+                               FontSize="12.5"
+                               LineHeight="18"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel x:Name="ResultActionsPanel"
+                            Grid.Row="1"
+                            Margin="0,10,0,0"
+                            Orientation="Horizontal"
+                            Visibility="Collapsed">
+                    <Button x:Name="LaunchAppBtn"
+                            Content="Launch Mi Manager"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Style="{StaticResource FluentAccentButtonStyle}"
+                            Click="OnLaunchAppClick" />
+                    <Button x:Name="RetryBtn"
+                            Content="Retry"
+                            MinWidth="84"
+                            Visibility="Collapsed"
+                            Style="{StaticResource FluentSecondaryButtonStyle}"
+                            Click="OnRetryClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 6. View Details Toggle + Diagnostic Terminal Console -->
+        <StackPanel Grid.Row="5" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="DetailsToggleBtn"
+                        Grid.Column="0"
+                        Content="▸ View details"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource FluentSubtleLinkButtonStyle}"
+                        Click="OnToggleDetailsClick" />
+
+                <Button x:Name="CopyLogBtn"
+                        Grid.Column="2"
+                        Content="Copy log"
+                        Visibility="Collapsed"
+                        Style="{StaticResource FluentSubtleLinkButtonStyle}"
+                        Click="OnCopyLogClick" />
+
+                <Button x:Name="SaveLogBtn"
+                        Grid.Column="3"
+                        Content="Save log..."
+                        Visibility="Collapsed"
+                        Style="{StaticResource FluentSubtleLinkButtonStyle}"
+                        Click="OnSaveLogClick" />
+            </Grid>
+
+            <Border x:Name="DiagnosticPanel"
+                    Margin="0,6,0,0"
+                    CornerRadius="8"
+                    Background="#141414"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    Visibility="Collapsed">
+                <TextBox x:Name="LogTextBox"
+                         Height="170"
+                         Padding="10,8"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="#E2E2E2"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         FontSize="11.5"
+                         IsReadOnly="True"
+                         TextWrapping="NoWrap"
+                         AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto" />
+            </Border>
+        </StackPanel>
+
+        <!-- 7. Footer Attribution -->
+        <TextBlock Grid.Row="6"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   Text="GPL-3.0 License • Hardware control powered by Oksion/XiControl" />
+    </Grid>
+</Window>

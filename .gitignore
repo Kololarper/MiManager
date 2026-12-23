@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+publish/
+reference/
+dist/
+src/MiManager.Installer/Payload/
+src.zip

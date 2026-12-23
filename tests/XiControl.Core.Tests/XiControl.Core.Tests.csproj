@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>XiControl.Tests</RootNamespace>
+    <AssemblyName>XiControl.Core.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" Version="6.12.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\XiControl.Core\XiControl.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Link all non-WinForms, non-API upstream unit test files directly -->
+  <ItemGroup>
+    <Compile Include="..\..\upstream\tests\XiControl.Tests\**\*.cs"
+             Exclude="..\..\upstream\tests\XiControl.Tests\obj\**;..\..\upstream\tests\XiControl.Tests\bin\**;..\..\upstream\tests\XiControl.Tests\CareHintTests.cs;..\..\upstream\tests\XiControl.Tests\LevelFlyoutTests.cs;..\..\upstream\tests\XiControl.Tests\ApiRouterTests.cs;..\..\upstream\tests\XiControl.Tests\HttpApiBodyTests.cs;..\..\upstream\tests\XiControl.Tests\WebhookTests.cs"
+             Link="Upstream\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

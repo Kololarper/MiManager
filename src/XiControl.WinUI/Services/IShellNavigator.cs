@@ -1,0 +1,15 @@
+namespace XiControl.WinUI.Services;
+
+/// <summary>
+/// Navigation abstraction replacing static <c>App.Shell</c> back-references across Settings pages and QuickPanel.
+/// </summary>
+public interface IShellNavigator
+{
+    bool IsMonitorVisible { get; }
+    void ToggleQuickPanel();
+    void ToggleMonitor();
+    void OpenSettings(string? route = null);
+    void ReloadQuickPanelLayout();
+    void FlashSimulatedOsd(XiControl.Ui.OsdKind kind, string title, string? subtitle = null);
+    void RequestExit();
+}

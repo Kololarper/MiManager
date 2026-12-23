@@ -1,0 +1,383 @@
+using Microsoft.UI.Dispatching;
+using XiControl.Contracts;
+using XiControl.Diagnostics;
+using XiControl.Extensions;
+using XiControl.Host;
+using XiControl.Localization;
+using XiControl.Services;
+using XiControl.WinUI.Helpers;
+using XiControl.WinUI.Services;
+using XiControl.Wmi;
+
+namespace XiControl.WinUI.Views.QuickPanel;
+
+/// <summary>
+/// Owns Quick Settings state synchronization, coalesced hardware/audio commands,
+/// ref-counted live telemetry subscription, and modular layout persistence.
+/// </summary>
+internal sealed class QuickPanelViewModel : IDisposable
+{
+    private readonly IHardwareBackend _backend;
+    private readonly DeviceStateStore _store;
+    private readonly UiPreferencesService _uiPrefs;
+    private readonly DispatcherQueue _dispatcher;
+    private readonly CoalescedAsyncWriter<int> _brightnessWriter;
+    private readonly CoalescedAsyncWriter<int> _volumeWriter;
+
+    private readonly object _refreshGate = new();
+    private bool _refreshInFlight;
+    private bool _refreshRequested;
+    private IDisposable? _telemetrySub;
+    private int _telemetrySubSeq;
+    private volatile bool _isOpen;
+    private volatile bool _editMode;
+    private volatile bool _disposed;
+
+    public event Action? StateChanged;
+    public event Action? LiveStatsUpdated;
+
+    public BackendSnapshot Snapshot => _store.Current;
+    public UiPreferencesSnapshot Preferences => _uiPrefs.Current;
+
+    public PerfMode? CurrentMode { get; private set; }
+    public int AdapterWatts { get; private set; }
+    public bool EnergySaverOn { get; private set; }
+    public bool TouchpadAvailable { get; private set; }
+    public bool TouchpadOn { get; private set; }
+    public bool TouchscreenAvailable { get; private set; }
+    public bool TouchscreenOn { get; private set; }
+    public QuickShareDetectionResult? QuickShareResult { get; private set; }
+    public int? Brightness { get; private set; } = 70;
+    public int? Volume { get; private set; } = 50;
+    public bool Muted { get; private set; }
+    public float PowerWatts { get; private set; } = float.NaN;
+    public float CpuPercent { get; private set; } = float.NaN;
+    public float RamPercent { get; private set; } = float.NaN;
+    public float TempCelsius { get; private set; } = float.NaN;
+    public bool CarePickerExpanded { get; set; }
+
+    public QuickPanelViewModel(
+        IHardwareBackend backend,
+        DeviceStateStore store,
+        UiPreferencesService uiPrefs,
+        DispatcherQueue dispatcher)
+    {
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _uiPrefs = uiPrefs ?? throw new ArgumentNullException(nameof(uiPrefs));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+
+        _brightnessWriter = new CoalescedAsyncWriter<int>(val =>
+        {
+            _ = _backend.ExecuteAsync(new SetUserBrightnessCommand(val));
+        }, "QuickPanel.Brightness");
+        _volumeWriter = new CoalescedAsyncWriter<int>(MasterAudioHelper.SetVolume, "QuickPanel.Volume");
+
+        _store.Changed += OnStoreChanged;
+        SyncLocalStateFromSnapshot(_store.Current);
+    }
+
+    public void SetSurfaceState(bool isOpen, bool editMode)
+    {
+        bool openChanged = _isOpen != isOpen;
+        _isOpen = isOpen;
+        _editMode = editMode;
+
+        if (openChanged)
+            _backend.NotifyUiSurfaceState(new UiSurfaceState(QuickPanelOpen: isOpen));
+
+        SyncLiveTelemetrySubscription();
+    }
+
+    public string ComputeLayoutKey(bool isDark)
+    {
+        var prefs = _uiPrefs.Current;
+        var snap = _store.Current;
+        var enabled = QuickSettingsModules.GetEnabledIds(prefs);
+        var qsProv = QuickShareResult?.ResolveActive(prefs.QuickShareProvider)?.Provider ?? QuickShareProvider.None;
+        var modesKey = string.Join(",", snap.State.VisiblePerfModes.Select(m => (int)m));
+        return $"{isDark}|{Loc.Current}|{CarePickerExpanded}|{TouchpadAvailable}|{TouchscreenAvailable}|{Brightness.HasValue}|{Volume.HasValue}|{snap.Config.RefreshRateFeatureEnabled}|{snap.Config.OwlFeatureEnabled}|{prefs.QuickShareTileVisible}|{qsProv}|{modesKey}|{string.Join(",", enabled)}";
+    }
+
+    public List<string> GetEnabledModuleIds() => QuickSettingsModules.GetEnabledIds(_uiPrefs.Current);
+
+    public void SaveEnabledModuleIds(List<string> enabledIds) =>
+        QuickSettingsModules.SaveEnabledIds(_uiPrefs, enabledIds);
+
+    public void ResetDefaultModules() => QuickSettingsModules.ResetDefaults(_uiPrefs);
+
+    public bool TryCommitReorderDrop(string srcId, bool isAdd, ReorderHitDecision hit)
+    {
+        var enabledIds = GetEnabledModuleIds();
+        if (!CanvasReorderEngine.TryApplyDrop(enabledIds, srcId, isAdd, hit, minRemainingCount: 1))
+            return false;
+
+        SaveEnabledModuleIds(enabledIds);
+        return true;
+    }
+
+    public Task RefreshHardwareStateAsync()
+    {
+        lock (_refreshGate)
+        {
+            _refreshRequested = true;
+            if (_refreshInFlight) return Task.CompletedTask;
+            _refreshInFlight = true;
+        }
+        return DrainRefreshHardwareStateAsync();
+    }
+
+    public void SetBrightness(int value)
+    {
+        Brightness = value;
+        _brightnessWriter.Enqueue(value);
+    }
+
+    public void SetVolume(int value)
+    {
+        Volume = value;
+        Muted = value == 0;
+        _volumeWriter.Enqueue(value);
+    }
+
+    public void ToggleMute()
+    {
+        _ = Task.Run(MasterAudioHelper.ToggleMute).ContinueWith(t =>
+        {
+            if (t.IsCanceled || _disposed) return;
+            if (t.IsFaulted)
+            {
+                if (t.Exception is not null) AppLog.Ex("QuickPanel.ToggleMute", t.Exception.GetBaseException());
+                return;
+            }
+            if (t.Result is not bool muted) return;
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (_disposed) return;
+                Muted = muted;
+                StateChanged?.Invoke();
+            });
+        }, TaskScheduler.Default);
+    }
+
+    public void ToggleChargeCare() => _ = _backend.ExecuteAsync(new ToggleChargeCareCommand());
+
+    public void ToggleTravelMode()
+    {
+        var cfg = _store.Current.Config;
+        if (cfg.ChargeCareEnabled)
+            _ = _backend.ExecuteAsync(new SetTravelModeCommand(!cfg.TravelModeEnabled));
+    }
+
+    public void ToggleEnergySaver()
+    {
+        EnergySaverOn = !EnergySaverOn;
+        _ = _backend.ExecuteAsync(new SetEnergySaverCommand(EnergySaverOn));
+    }
+
+    public void ToggleAutoRefreshRate() =>
+        _ = _backend.ExecuteAsync(new SetAutoRefreshRateCommand(!_store.Current.Config.AutoRefreshRateEnabled));
+
+    public void ToggleAwake() => _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+    public void ToggleTouchpad() => _ = _backend.ExecuteAsync(new ToggleTouchpadCommand());
+    public void ToggleTouchscreen() => _ = _backend.ExecuteAsync(new ToggleTouchscreenCommand());
+
+    public void ToggleFiveFingerPinch() =>
+        _ = _backend.ExecuteAsync(new SetFiveFingerPinchCommand(!_store.Current.Config.FiveFingerPinchScreenshot));
+
+    public void SetPerfMode(PerfMode mode) => _ = _backend.ExecuteAsync(new SetPerfModeCommand(mode));
+    public void SetCareLimit(int percent) => _ = _backend.ExecuteAsync(new SetCareLimitCommand(percent));
+
+    public QuickShareProviderInfo? ResolveActiveQuickShare() =>
+        (QuickShareResult ?? QuickShareHelper.Detect()).ResolveActive(_uiPrefs.Current.QuickShareProvider);
+
+    public void LaunchQuickShareOrDownload()
+    {
+        var cur = ResolveActiveQuickShare();
+        if (cur is not null)
+            QuickShareHelper.Launch(cur);
+        else
+            DesktopLaunchService.OpenUrl(QuickShareHelper.OfficialDownloadUrl);
+    }
+
+    public void OpenQuickShareDownload() =>
+        DesktopLaunchService.OpenUrl(QuickShareHelper.OfficialDownloadUrl);
+
+    private void OnStoreChanged(BackendSnapshot snap, SnapshotChangeFlags flags)
+    {
+        _ = flags;
+        if (_disposed) return;
+        SyncLocalStateFromSnapshot(snap);
+        StateChanged?.Invoke();
+    }
+
+    private void SyncLocalStateFromSnapshot(BackendSnapshot snap)
+    {
+        var cfg = snap.Config;
+        var st = snap.State;
+        var caps = snap.Capabilities;
+        CurrentMode = st.ActivePerfMode;
+        AdapterWatts = st.AdapterWatts;
+        EnergySaverOn = st.IsEnergySaverActive;
+        TouchpadAvailable = cfg.TouchpadFeatureEnabled && caps.HasTouchpadToggle;
+        TouchpadOn = st.IsTouchpadEnabled == true;
+        TouchscreenAvailable = cfg.TouchscreenFeatureEnabled && caps.HasTouchscreenToggle;
+        TouchscreenOn = st.IsTouchscreenEnabled == true;
+        if (st.ScreenBrightnessPercent is int bri)
+            Brightness = bri;
+    }
+
+    private void SyncLiveTelemetrySubscription()
+    {
+        bool shouldSubscribe = _isOpen && !_editMode && !_disposed &&
+            QuickSettingsModules.GetEnabledIds(_uiPrefs.Current).Contains("live_stats", StringComparer.OrdinalIgnoreCase);
+
+        if (!shouldSubscribe)
+        {
+            if (_telemetrySub is not null)
+            {
+                Interlocked.Increment(ref _telemetrySubSeq);
+                _telemetrySub.Dispose();
+                _telemetrySub = null;
+            }
+            return;
+        }
+
+        if (_telemetrySub is not null)
+            return;
+
+        int subSeq = Interlocked.Increment(ref _telemetrySubSeq);
+        _telemetrySub = _backend.SubscribeTelemetry(
+            "QuickPanelWindow",
+            TelemetryFields.QuickPanelStats,
+            TimeSpan.FromMilliseconds(1500),
+            snap =>
+            {
+                if (!_isOpen || _editMode || _disposed || Volatile.Read(ref _telemetrySubSeq) != subSeq)
+                    return;
+
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (!_isOpen || _editMode || _disposed || Volatile.Read(ref _telemetrySubSeq) != subSeq)
+                        return;
+
+                    PowerWatts = snap.BatteryWatts;
+                    CpuPercent = snap.CpuPercent;
+                    RamPercent = snap.RamPercent;
+                    TempCelsius = snap.TempCelsius;
+                    LiveStatsUpdated?.Invoke();
+                });
+            });
+    }
+
+    private async Task DrainRefreshHardwareStateAsync()
+    {
+        try
+        {
+            while (!_disposed)
+            {
+                lock (_refreshGate)
+                {
+                    if (!_refreshRequested || _disposed)
+                    {
+                        _refreshInFlight = false;
+                        return;
+                    }
+                    _refreshRequested = false;
+                }
+
+                var snap = await Task.Run(async () =>
+                {
+                    try { await _backend.ExecuteAsync(new RefreshHardwareStateCommand(SyncCareFromFirmware: true)).ConfigureAwait(false); } catch { /* ignore */ }
+                    var cur = _backend.CurrentSnapshot;
+                    var mode = cur.State.ActivePerfMode;
+                    int watts = cur.State.AdapterWatts;
+                    bool esOn = cur.State.IsEnergySaverActive;
+                    bool tpAvail = cur.Config.TouchpadFeatureEnabled && cur.Capabilities.HasTouchpadToggle;
+                    bool tpOn = tpAvail && cur.State.IsTouchpadEnabled == true;
+                    bool tsAvail = cur.Config.TouchscreenFeatureEnabled && cur.Capabilities.HasTouchscreenToggle;
+                    bool tsOn = tsAvail && cur.State.IsTouchscreenEnabled == true;
+                    var quickShare = QuickShareHelper.Detect();
+
+                    int? bri = cur.State.ScreenBrightnessPercent;
+                    var (vol, muted) = MasterAudioHelper.Read();
+
+                    bool readLiveStats = _isOpen && !_editMode && !_disposed &&
+                        QuickSettingsModules.GetEnabledIds(_uiPrefs.Current).Contains("live_stats", StringComparer.OrdinalIgnoreCase);
+                    float pW = float.NaN, cPct = float.NaN, rPct = float.NaN, tC = float.NaN;
+                    if (readLiveStats)
+                    {
+                        var latest = _backend.LatestTelemetrySample;
+                        pW = latest.BatteryWatts;
+                        cPct = latest.CpuPercent;
+                        rPct = latest.RamPercent;
+                        tC = latest.TempCelsius;
+                    }
+
+                    return (mode, watts, esOn, tpAvail, tpOn, tsAvail, tsOn, quickShare, bri, vol, muted, readLiveStats, pW, cPct, rPct, tC);
+                }).ConfigureAwait(false);
+
+                var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!_dispatcher.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        if (_disposed) return;
+
+                        CurrentMode = snap.mode;
+                        AdapterWatts = snap.watts;
+                        EnergySaverOn = snap.esOn;
+                        TouchpadAvailable = snap.tpAvail;
+                        TouchpadOn = snap.tpOn;
+                        TouchscreenAvailable = snap.tsAvail;
+                        TouchscreenOn = snap.tsOn;
+                        QuickShareResult = snap.quickShare;
+                        Brightness = snap.bri;
+                        Volume = snap.vol;
+                        Muted = snap.muted;
+                        if (snap.readLiveStats && _isOpen && !_editMode)
+                        {
+                            PowerWatts = snap.pW;
+                            CpuPercent = snap.cPct;
+                            RamPercent = snap.rPct;
+                            TempCelsius = snap.tC;
+                        }
+
+                        StateChanged?.Invoke();
+                    }
+                    finally
+                    {
+                        tcs.TrySetResult();
+                    }
+                }))
+                {
+                    tcs.TrySetResult();
+                }
+                await tcs.Task.ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Ex("QuickPanel.RefreshHardwareState", ex);
+        }
+        finally
+        {
+            lock (_refreshGate) { _refreshInFlight = false; }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _isOpen = false;
+        _editMode = false;
+        _backend.NotifyUiSurfaceState(new UiSurfaceState(QuickPanelOpen: false));
+        _store.Changed -= OnStoreChanged;
+        Interlocked.Increment(ref _telemetrySubSeq);
+        _telemetrySub?.Dispose();
+        _telemetrySub = null;
+        _brightnessWriter.Dispose();
+        _volumeWriter.Dispose();
+    }
+}

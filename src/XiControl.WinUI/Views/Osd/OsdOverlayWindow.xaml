@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="XiControl.WinUI.Views.Osd.OsdOverlayWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Mi Manager OSD">
+
+    <Grid Background="Transparent">
+        <Border
+            x:Name="CardBorder"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            UseLayoutRounding="True"
+            Padding="16,0,16,0"
+            Background="Transparent"
+            BorderThickness="1"
+            CornerRadius="8">
+            <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
+                <!-- 1. Standard Horizontal Pill (Top / Bottom / Center) -->
+                <Grid
+                    x:Name="HorizontalLayout"
+                    ColumnDefinitions="Auto,Auto,Auto"
+                    ColumnSpacing="10"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                    <FontIcon
+                        x:Name="GlyphIcon"
+                        FontSize="16"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+
+                    <StackPanel
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="6"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="TitleLabel"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="SubSep"
+                            Text="·"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="SubLabel"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+
+                    <Border
+                        x:Name="BadgePill"
+                        Grid.Column="2"
+                        Padding="5,1"
+                        CornerRadius="4"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="BadgeText"
+                            FontSize="10.5"
+                            FontWeight="SemiBold" />
+                    </Border>
+                </Grid>
+
+                <!-- 2. Compact Vertical Pill for Left / Right Side-Bezel OSDs -->
+                <StackPanel
+                    x:Name="VerticalLayout"
+                    Spacing="3"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <FontIcon
+                        x:Name="VertGlyphIcon"
+                        FontSize="18"
+                        HorizontalAlignment="Center" />
+                    <TextBlock
+                        x:Name="VertTitleLabel"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        TextAlignment="Center"
+                        HorizontalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        x:Name="VertSubLabel"
+                        FontSize="10"
+                        TextAlignment="Center"
+                        HorizontalAlignment="Center"
+                        TextTrimming="CharacterEllipsis"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
