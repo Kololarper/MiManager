@@ -14,7 +14,168 @@ All notable changes to **Mi Manager** (originally forked as a WinUI 3 edition of
 
 ---
 
-## [0.2.5.1] — 2026-12-15 *(Established — Current Development Build)*
+## [0.8.3] — 2026-12-23 *(First GitHub Release — `v0.8.3`)*
+
+### Overview
+Polish release modernizing pop-ups to Windows 11 styling, adding full inline feedback to every Debug Mode hardware test card, and wiring OSD simulation to the real WinUI 3 `OsdOverlayWindow`.
+
+### Added & Improved
+- **Modern Windows 11 pop-ups:** Upgraded `WindowInterop.ShowMessageBox` from classic `MessageBoxW` to Windows `TaskDialog` (`comctl32.dll`), and replaced the `[SIMULATED] Unsupported model` popup in Developer Options with a native theme-aware WinUI 3 `ContentDialog`.
+- **Detailed inline feature test feedback:** Every **Run test** card in Debug Mode now shows a compact status badge (`Testing…` / `✓ Passed` / `✕ Failed`) plus a full, untruncated, selectable monospace result line directly underneath the card.
+- **Live OSD simulation:** Added `IShellNavigator.FlashSimulatedOsd` and wired **Simulate OSD** to flash the real `OsdOverlayWindow` overlay using the selected `OsdKind`.
+
+---
+
+## [0.8.2] — 2026-12-23
+
+### Fixed & Improved
+- **Persistent `Mi Hardware Service` lifecycle:** Removed blocking `IpcShutdownRequest` on normal GUI exit so daemon-managed hardware guards stay active; `MiHardwareService.exe` now parses and logs `--ephemeral`.
+- **`EnergySaverSync` disposal & event hygiene:** Deferred `_disposeCts.Dispose()` to the write worker when active during shutdown and suppressed redundant `EnergySaverChanged` events.
+- **IPC handle safety:** Switched `GetNamedPipeClientProcessId` P/Invoke to take `SafePipeHandle` directly instead of `DangerousGetHandle()`.
+- **Portable capability cache:** `HardwareCapabilityEngine.DefaultCachePath` now uses `AppPaths.DataDir` when running in portable mode.
+- **Installer & UI polish:** Fixed `NeedsElevation` for per-user uninstalls, coalesced rapid Debug Mode log refreshes, and added 5-second auto-disarm timers to reset confirmation buttons.
+
+---
+
+## [0.8.1] — 2026-12-23
+
+### Fixed
+- **Factory Reset launcher:** Added `DesktopLaunchService.LaunchExecutable` so Factory Reset properly launches `MiManager-Setup.exe` (instead of `OpenUrl`, which rejected local paths).
+- **Live sidebar refresh on reset:** Subscribed `SettingsWindow` to `UiPreferencesService.Changed` so **Developer Options** disappears from the sidebar immediately after Reset All Settings / Factory Reset.
+- **Consolidated reset logic:** `UiPreferencesService.ResetAllSettings` now delegates to `ForkConfig.ResetUserPreferences`.
+- **Safety & reliability:** Added post-probe `_disposed` guard in `HardwareCapabilityEngine`, fixed `VariableSizedWrapGrid` clipping & added export error banner in `DeveloperPage`, switched `ComponentRegistrar` stdout/stderr reads to async (preventing deadlocks), and removed redundant `esSwitch.Unloaded` unsubscribe in `HomePage`.
+
+---
+
+## [0.8.0] — 2026-12-23 *(Phase 5 — Configuration & Reset Infrastructure)*
+
+### Added
+- **Centralised configuration authority (`ConfigurationManager`):** Explicitly classifies all 8 configuration domains (`UserPreferences`, `QuickSettingsLayout`, `HomepageLayout`, `DeveloperOptions`, `HardwareOverrides`, `RecommendationDismissals`, `ApplicationConfiguration`, and protected `SystemRecovery`).
+- **Reset All Settings & Factory Reset:** Added two-step confirmed reset controls under **Settings → System** that preserve integral app files and keep `system-recovery.json` protected until safely restored.
+- Added 3 unit tests in `ConfigurationManagerTests.cs`.
+
+---
+
+## [0.7.4] — 2026-12-23 *(Codewide Audit & Fixes)*
+
+### Fixed
+- Published cached capabilities immediately on warm launch (`InProcessHardwareBackend.StartAsync`).
+- Mapped transient `null` brightness reads to `Unknown` (instead of `Unsupported`).
+- Fixed `_capabilityEngine` creation/disposal TOCTOU race.
+- Aligned `HardwareCapabilityEngine.DefaultCachePath` with `SessionUser.Expand("%LOCALAPPDATA%")`.
+- Updated stale `"0.4.0"` version fallbacks in `MmhpPipeServer` and `NamedPipeHardwareBackend`.
+
+---
+
+## [0.7.3] — 2026-12-23 *(Developer Options & Debug Mode Coherency Pass)*
+
+### Fixed
+- Export report now reads live `Capabilities` and `CapabilityOverrides` at click time and includes `RefreshRates`.
+- Fixed narrow-window simulation button layout and aligned `osdCombo` / `clearSimBtn` margins.
+- Added spurious `SelectionChanged` guard on override dropdowns and removed unused local variable.
+
+---
+
+## [0.7.2] — 2026-12-23 *(Phase 4.3 — UI Simulation)*
+
+### Added
+- **Full hardware checklist:** Added **Run full check** outputting every feature in `FEATURE IDENTIFIER - DETECTED/UNDETECTED/UNKNOWN` format plus **Open log file**.
+- **UI Simulation:** Non-destructive `[SIMULATED]` previews for unsupported model, unsupported feature, hardware error, low battery, important (red) & informational (yellow) recommendations, manual override warning triangle, unavailable hardware, OSD simulation, and empty state.
+
+---
+
+## [0.7.1] — 2026-12-23 *(Phase 4.2 — Debug Mode)*
+
+### Added
+- **Live diagnostic ring buffer (`DiagnosticLogBuffer`):** Thread-safe 250-entry buffer with timestamp, component, operation, result, error, live event updates, and `.txt` report export.
+- **Debug Mode in Developer Options:** Hardware diagnostics, individual feature tests (filtered to relevant hardware), and live exportable diagnostic log.
+
+---
+
+## [0.7.0] — 2026-12-23 *(Phase 4.1 — Developer Options)*
+
+### Added
+- **Developer Options page:** Accessible from **About** with an option to pin to the main sidebar (with official Microsoft Fluent Color `wrench_screwdriver_24_color` icon) and an initial warning banner.
+- **Manual capability overrides:** `Automatic` / `Force enabled` / `Force disabled` per capability with a **yellow warning triangle** and tooltip across Settings. Overrides never bypass the mandatory `MiCommonInterface` compatibility check.
+
+---
+
+## [0.6.2] — 2026-12-23 *(Phases 3.3 & 3.4 — Capability States & Integration)*
+
+### Added
+- Exposed centralized `FeatureCapabilities` on `CapabilitiesSnapshot` with `GetFeatureState` defaulting to `Unknown` (never automatically treated as `Unsupported`).
+- Added `Win11Ui.WithCapabilityIndicator` showing a neutral blue/grey info icon for `Unknown` (remains usable) and disabling/muting `Unsupported` with an explanatory tooltip.
+- Wired capability indicators across Battery, Performance, Display, and Touchpad Settings pages.
+
+---
+
+## [0.6.1] — 2026-12-23 *(Phase 3.2 — Hardware Capability Detection Engine)*
+
+### Added
+- **`HardwareCapabilityEngine`:** Runs read-only capability detection on first launch, caches results atomically to `hardware-capabilities.json` keyed by `Board|Bios` fingerprint, refreshes every 6 hours, and emits `Changed` only when capabilities differ.
+
+---
+
+## [0.6.0] — 2026-12-23 *(Phase 3.1 — Mandatory Compatibility Check)*
+
+### Added
+- **`HardwareCompatibility.IsSupported()`:** Startup WMI check for `root\wmi:MiCommonInterface` (fails open on `AccessDenied`). Displays `"Model not supported."` and exits cleanly on unsupported machines.
+
+---
+
+## [0.5.3] — 2026-12-23 *(Installer Hardening & Test Hygiene)*
+
+### Fixed & Improved
+- In-place upgrades now delete obsolete tracked files (e.g., legacy `MiManager.Hardware.exe`).
+- Added explicit DACL on `Local\MiManager.Shutdown.<UserSid>` (`System.Threading.AccessControl` `8.0.0`) and increased graceful-shutdown wait to 5 s.
+- Parsed Task Scheduler XML in `DetectExistingLogonTrigger` to preserve user-disabled triggers.
+- Upgraded `RecoveryJournalRestorer.TryWriteRemainingJournal` to durable `WriteThrough` atomic writes.
+- Moved `InstallOrchestratorTests` temp directories to `Path.GetTempPath()`.
+
+---
+
+## [0.5.2] — 2026-12-23 *(GUI Stability & Performance)*
+
+### Fixed & Improved
+- Stopped infinite OEM service query/rebuild loop on `DriversPage` when disconnected.
+- Synchronized `DeviceStateService` cached `Nullable<T>` fields with a lock.
+- Cached `CapabilitiesSnapshot` in `InProcessHardwareBackend` to avoid heavy OS/hardware queries on brightness slider ticks.
+- Guarded `SettingsWindow` `RenderActivePage`/`Rebuild`/`Navigate` against hidden/closed state.
+- Fixed `MonitorWindow` mid-drag hide, volume `0` `"✕"` label, `ToggleMute` fault logging, and leftover `"XiControl"` update recommendation label.
+
+---
+
+## [0.5.1] — 2026-12-23 *(Recovery Journal & Energy Saver Reliability)*
+
+### Fixed
+- Preserved `ForcedActive` and `PendingRestore` in `RecoveryJournalRestorer.RecoveryJournalEnergySaver` across partial-failure round-trips; warned on `"null"` JSON.
+- Eliminated `EnergySaverSync` shutdown race, sync-over-async ThreadPool blocking, and UI-thread `_recovery.Load()` disk read; checked all `powrprof.dll` write return codes and cross-checked 24H2 latch clear.
+- Handled `PowerModes.Resume` re-arming when AC state is unchanged and moved `GetAdapterWatts()` off the UI thread.
+- Added `_loadDegraded` guards in `AtomicConfigStore` and `ForkConfig` to protect intact configs on transient I/O errors.
+- Added `catch` block in `UpdateService.CheckMiManagerUpdatesAsync`.
+
+---
+
+## [0.5.0] — 2026-12-23 *(IPC Correctness & Crash-Proofing)*
+
+### Fixed
+- **Critical:** Remapped incoming server revisions to a client-monotonic sequence in `NamedPipeHardwareBackend` so `DeviceStateStore` never freezes after `MiHardwareService.exe` restarts.
+- Tracked/drained per-client handlers in `MmhpPipeServer.HandleClientAsync`, wrapped all 5 previously unprotected IPC handlers in `try/catch`, validated `ProtocolVersion` on handshake, and fixed pipe leak on cancellation.
+- Boxed `_latestTelemetry` to prevent torn struct reads, returned `OperationBusy` for disconnected brightness commands, guarded `CoalescedAsyncWriter.Dispose`, and added jitter to reconnect backoff.
+
+---
+
+## [0.4.0] — 2026-12-22 *(Two-Process Architecture & Process Branding)*
+
+### Added & Changed
+- **Two-process split:** Separated unelevated **`MiManager.exe`** (`asInvoker`) from elevated headless **`MiHardwareService.exe`** (formerly `MiManager.Hardware.exe`), communicating over ACL-protected local Named Pipe IPC (`MiManager_MMHP_<UserSid>` Scheduled Task).
+- **Custom executable icon:** Added dedicated multi-resolution Fluent-inspired icon for `MiHardwareService.exe`.
+- **Installer & recovery integration:** Standalone Windows 11 Fluent installer (`MiManager-Setup.exe`) with Scheduled Task registration, session-scoped graceful shutdown (`Local\MiManager.Shutdown.<UserSid>`), and independent `RecoveryJournalRestorer`.
+- **Fluent iconography & GUI modularisation:** Adopted official Microsoft Fluent System Icons (Color for sidebar, Regular for cards), introduced `IHardwareBackend` abstraction, decoupled `XiControl.WinUI` from `XiControlHost`/`AppConfig`, and added 60 s idle `SettingsWindow` reclamation.
+
+---
+
+## [0.2.5.1] — 2026-12-15 *(Established — Development Milestone)*
 
 ### Overview
 Focused visual refinement of the Quick Settings editing interface, removing heavy rectangular borders around modules so edit mode looks like the normal Quick Settings panel with lightweight editing controls layered on top.
