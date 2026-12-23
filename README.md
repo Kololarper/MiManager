@@ -21,6 +21,8 @@
 
 > **⚠️ Disclaimer:** I am **not** a professional developer. This is a fun personal side project built mainly for my own use with AI assistance. It **may contain bugs, quirks, or unexpected behavior**, and is provided **"as is"** with no warranty or liability of any kind. Use it at your own risk — and make sure you understand what changes you apply to your laptop.
 
+> **🤝 Fork it & do whatever you want with it:** For **my own changes and UI work**, I genuinely don't need credit — anyone is welcome to fork this, tear it apart, learn from it, and make it way better! Because this project builds on [Oksion/XiControl](https://github.com/Oksion/XiControl) (**GPL-3.0**), the combined repo must stay under **GPL-3.0** (which still lets anyone freely use, modify, and redistribute it — just keep the GPL-3.0 license and Oksion's attribution intact).
+
 ---
 
 ## Compatibility Check
