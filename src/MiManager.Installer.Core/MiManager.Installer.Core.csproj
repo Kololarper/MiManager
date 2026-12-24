@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>MiManager.Installer.Core</RootNamespace>
     <AssemblyName>MiManager.Installer.Core</AssemblyName>
-    <Version>0.8.3</Version>
+    <Version>0.9.1</Version>
     <Product>Mi Manager Setup</Product>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>

@@ -49,6 +49,7 @@ internal sealed class XiControlHost : IDisposable
     private readonly UpdateService _updateService;
     private readonly EnergySaverSync _energySaverSync;
     private readonly TouchpadPinchWatcher _touchpadPinch;
+    private readonly ModifierEdgeSliderController _modifierEdgeSliders;
     private readonly DeviceStateService _deviceState;
     private readonly CoalescedAsyncWriter<bool> _trayRefreshWriter;
     private readonly CopilotKeyHook _copilotKey = new();
@@ -78,6 +79,7 @@ internal sealed class XiControlHost : IDisposable
     public TouchscreenControl Touchscreen => _touchscreen;
     public EnergySaverSync EnergySaverSync => _energySaverSync;
     public TouchpadPinchWatcher TouchpadPinch => _touchpadPinch;
+    public ModifierEdgeSliderController ModifierEdgeSliders => _modifierEdgeSliders;
     public DeviceStateService DeviceState => _deviceState;
     public IDisplayEvents DisplayEvents => _displayEvents;
 
@@ -160,6 +162,13 @@ internal sealed class XiControlHost : IDisposable
             isEcoSyncEnabled: () => _featureStore.EnergySaverEcoSync);
         _touchpadPinch = new TouchpadPinchWatcher(() => _featureStore.FiveFingerPinchScreenshot, touchpadInput);
         _touchpadPinch.Pinched += OnTouchpadPinched;
+        _modifierEdgeSliders = new ModifierEdgeSliderController(
+            _cfg,
+            () => _featureStore.TouchpadEdgeSliderModifier,
+            _touchpad,
+            touchpadInput,
+            _provider.GetRequiredService<TouchpadEdgeSliders>(),
+            _provider.GetService<TouchpadHaptics>());
 
         // TrayIconController runs on WorkerTimer off the UI thread; marshal icon & tooltip writes to UI dispatcher
         _icon.Apply = (mode, light) =>
@@ -383,6 +392,7 @@ internal sealed class XiControlHost : IDisposable
         _controller.Startup();
         _energySaverSync.Start();
         _touchpadPinch.Start();
+        _modifierEdgeSliders.Apply(allowRegistryChange: false);
 
         if (Safe<PerfMode?>(() => _mifs.GetPerfMode(), null) is PerfMode started)
         {
@@ -963,6 +973,7 @@ internal sealed class XiControlHost : IDisposable
         if (Interlocked.Exchange(ref _controllerShutdownDone, 1) == 0)
             _controller.Shutdown();
         _touchpadPinch.Dispose();
+        _modifierEdgeSliders.Dispose();
         _energySaverSync.Dispose();
         _deviceState.Dispose();
         _telemetryHub.Dispose();

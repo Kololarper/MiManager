@@ -168,6 +168,7 @@ public sealed record HardwareConfigSnapshot
     public int TouchpadDeadZoneMm { get; init; } = 12;
     public bool TouchpadEdgeSlidersEnabled { get; init; }
     public int TouchpadEdgeWidthMm { get; init; } = 12;
+    public string TouchpadEdgeSliderModifier { get; init; } = "none";
     public int TouchpadEdgeSwipesPerRange { get; init; } = 2;
     public bool TouchpadEdgeSwap { get; init; }
     public bool TouchpadEdgeLevelOsd { get; init; }

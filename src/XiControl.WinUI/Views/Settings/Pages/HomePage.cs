@@ -24,7 +24,7 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 /// - Live Device Hero Card (Mi Manager icon, live telemetry strip, mode/battery status, Quick Settings &amp; Monitor actions)
 /// - Dynamic Contextual Recommendations based on device configuration and state
 /// - Visual Drag-and-Drop Dashboard Customisation directly on cards (drag to reorder, × to remove, drag/click chips to add)
-/// - Optional upstream Oksion/XiControl release &amp; update card
+/// - Optional system info &amp; shortcuts card (Drivers &amp; About)
 /// - Responsive 2-column to 1-column layout
 /// </summary>
 internal static class HomePage
@@ -441,7 +441,7 @@ internal static class HomePage
                 "power_controls" => BuildPowerCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode, cleanupActions, () => Volatile.Read(ref disposed) != 0),
                 "quick_links" => BuildQuickLinksCard(navigate, rebuild, cardId, activeCards, uiPrefs, customizeMode),
                 "personalization" => BuildPersonalizationCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode),
-                "upstream_releases" => BuildUpstreamUpdatesCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode),
+                "upstream_releases" => BuildSystemInfoCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode),
                 _ => default,
             };
             if (result.Box is null) continue;
@@ -950,56 +950,16 @@ internal static class HomePage
         ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
     }
 
-    private static (Border Box, UIElement? Shield) BuildUpstreamUpdatesCard(
+    private static (Border Box, UIElement? Shield) BuildSystemInfoCard(
         SettingsContext ctx, Action<string> navigate, Action rebuild,
         string cardId, List<string> activeCards, bool customizeMode)
     {
-        var upstreamState = ctx.Updates.GetUpstreamState();
-        var upd = upstreamState.Release;
-        var updStatus = upstreamState.Status;
-        bool checking = updStatus == UpstreamReleaseStatus.Checking;
-        bool hasRelease = updStatus == UpstreamReleaseStatus.Loaded && upd is not null;
-
-        string updBadge = updStatus switch
-        {
-            UpstreamReleaseStatus.Loaded when upd is not null => upd.Tag,
-            UpstreamReleaseStatus.Checking => "…",
-            UpstreamReleaseStatus.Failed => Loc.T("settings.updates.failed"),
-            _ => Loc.T("settings.about.updates"),
-        };
-
-        var checkBtn = new Button
-        {
-            Content = hasRelease
-                ? Loc.T("settings.updates.open")
-                : Loc.T("settings.updates.now"),
-            IsEnabled = !checking,
-        };
-        checkBtn.Click += (_, _) =>
-        {
-            if (hasRelease && upd is not null)
-                DesktopLaunchService.OpenUrl(upd.Url);
-            else if (updStatus == UpstreamReleaseStatus.OfflineDisabled)
-                DesktopLaunchService.OpenUrl("https://github.com/Oksion/XiControl/releases");
-            else
-            {
-                _ = Task.Run(async () =>
-                {
-                    var task = ctx.Updates.CheckUpstreamReleaseAsync();
-                    checkBtn.DispatcherQueue.TryEnqueue(() => rebuild());
-                    await task.ConfigureAwait(false);
-                    checkBtn.DispatcherQueue.TryEnqueue(() => rebuild());
-                });
-            }
-        };
-
         string ver = typeof(HomePage).Assembly.GetName().Version is { } v
             ? (v.Revision > 0 ? v.ToString(4) : v.ToString(3))
-            : "0.8.3";
+            : "0.9.1";
 
         return WrapBento(ForkLoc.T("ext.home.system"), ForkLoc.T("ext.home.system.desc"), FluentRegularIcon.ArrowSync,
         [
-            Win11Ui.Card("Oksion/XiControl", updBadge, checkBtn, FluentRegularIcon.ArrowSync),
             Win11Ui.NavCard(Loc.T("settings.tab.drivers"), Loc.T("settings.drivers.sub"), FluentRegularIcon.WrenchScrewdriver, () => navigate("drivers")),
             Win11Ui.NavCard(Loc.T("settings.tab.about"), $"Mi Manager {ver} · GPL-3.0", FluentRegularIcon.Info, () => navigate("about")),
         ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);

@@ -21,6 +21,8 @@ public partial class App : Application
     private WinUiShell? _shell;
     private IHardwareBackend? _backend;
     private DeviceStateStore? _stateStore;
+    private EventWaitHandle? _shutdownEvent;
+    private RegisteredWaitHandle? _shutdownWait;
 
     private static App? _current;
     private static int _shuttingDown;
@@ -99,6 +101,32 @@ public partial class App : Application
         }
 
         shell.ScheduleStartupUpdateCheck();
+        AttachShutdownEventListener();
+    }
+
+    private void AttachShutdownEventListener()
+    {
+        try
+        {
+            string userSid = IpcConstants.GetCurrentUserSidString();
+            if (string.IsNullOrWhiteSpace(userSid)) return;
+            string eventName = IpcConstants.ShutdownEventPrefix + userSid;
+            _shutdownEvent = new EventWaitHandle(false, EventResetMode.ManualReset, eventName);
+            _shutdownWait = ThreadPool.RegisterWaitForSingleObject(
+                _shutdownEvent,
+                (_, timedOut) =>
+                {
+                    if (!timedOut)
+                        UiDispatcher.Post(ShutdownApp);
+                },
+                null,
+                Timeout.InfiniteTimeSpan,
+                executeOnlyOnce: true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Ex("ShutdownEvent.Listen", ex);
+        }
     }
 
     private static async Task EnsureMmhpRunningAsync(CancellationToken ct)
@@ -164,6 +192,11 @@ public partial class App : Application
 
         // Leave the persistent Scheduled Task Mi Hardware Service running across normal GUI exits
         // so daemon-managed hardware guards stay active. Only dispose our own backend handle cleanly.
+        try { _current._shutdownWait?.Unregister(null); } catch { /* ignore */ }
+        _current._shutdownWait = null;
+        try { _current._shutdownEvent?.Dispose(); } catch { /* ignore */ }
+        _current._shutdownEvent = null;
+
         try { _current._shell?.Dispose(); } catch (Exception ex) { AppLog.Ex("Shutdown.Shell", ex); }
         _current._shell = null;
 

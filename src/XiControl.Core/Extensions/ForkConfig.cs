@@ -111,6 +111,9 @@ public sealed class ForkConfig
     /// <summary>Whether Debug Mode (diagnostics, feature tests, and live log) is enabled.</summary>
     public bool DebugModeEnabled { get; set; }
 
+    /// <summary>Whether Developer Options enables checking GitHub Pre-releases for updates.</summary>
+    public bool IncludePreReleasesInUpdates { get; set; }
+
     /// <summary>Manual hardware capability overrides (key = capability name, value = ForceEnabled | ForceDisabled).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? CapabilityOverrides { get; set; }
