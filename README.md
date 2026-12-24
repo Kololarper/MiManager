@@ -15,12 +15,14 @@
 
 </div>
 
+**⚠️⚠️⚠️⚠️ This repo is only public as of now because I need to test something on this software. This is NOT yet really that usable (in my opinion), so don't expect much from it </3**
+This whole readme is a placeholder tbf
+
 > **Credits first:** This project would **not** exist without **[Oksion/XiControl](https://github.com/Oksion/XiControl)**. Almost all of the underlying hardware protocol research, WMI/Win32 backend, and original functionality are **Oksion's work**. I simply used AI to build a native Windows 11 frontend on top of it and add a handful of extra features for my own laptop.
 >
 > If you find this useful and want to support the person who actually made it possible, please consider **[buying Oksion a coffee ☕](https://buymeacoffee.com/3CLiAI1)** and starring **[Oksion/XiControl](https://github.com/Oksion/XiControl)**!
 
-> **⚠️ Disclaimer:** I am **not** a professional developer. This is a fun personal side project built mainly for my own use with AI assistance. It **may contain bugs, quirks, or unexpected behavior**, and is provided **"as is"** with no warranty or liability of any kind. Use it at your own risk — and make sure you understand what changes you apply to your laptop.
-
+> **⚠️ Disclaimer:** I am **not** a professional developer. This is a fun personal side project built mainly for my own use with AI assistance. It **may contain bugs, quirks, or unexpected behavior**, and is provided **"as is"** with no warranty or liability of any kind. Use it at your own risk — and make sure you understand what changes you apply to your laptop. 
 > **🤝 Fork it & do whatever you want with it:** For **my own changes and UI work**, I genuinely don't need credit — anyone is welcome to fork this, tear it apart, learn from it, and make it way better! Because this project builds on [Oksion/XiControl](https://github.com/Oksion/XiControl) (**GPL-3.0**), the combined repo must stay under **GPL-3.0** (which still lets anyone freely use, modify, and redistribute it — just keep the GPL-3.0 license and Oksion's attribution intact).
 
 ---
