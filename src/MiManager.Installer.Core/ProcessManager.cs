@@ -84,7 +84,8 @@ public sealed class SystemProcessManager : IProcessManager
                         _log.Info($"Stopping running process {p.ProcessName} (PID {p.Id}, reason={reason})...");
 
                         if (signaledGraceful &&
-                            (string.Equals(p.ProcessName, "MiHardwareService", StringComparison.OrdinalIgnoreCase) ||
+                            (string.Equals(p.ProcessName, "MiManager", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(p.ProcessName, "MiHardwareService", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(p.ProcessName, "MiManager.Hardware", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(p.ProcessName, "MMHP", StringComparison.OrdinalIgnoreCase)))
                         {

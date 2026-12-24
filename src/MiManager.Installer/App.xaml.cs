@@ -73,7 +73,7 @@ public partial class App : Application
             return;
         }
 
-        // 4. Interactive GUI single-instance guard
+        // 3b. Single-instance guard for interactive GUI and --update mode
         _singleInstanceMutex = new Mutex(true, @"Local\MiManagerSetupSingleInstance", out bool created);
         if (!created)
         {
@@ -83,6 +83,21 @@ public partial class App : Application
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             Shutdown(0);
+            return;
+        }
+
+        // 4. Compact in-place update splash mode: MiManager-Setup.exe --update --target "<dir>"
+        if (HasArg(args, "--update"))
+        {
+            string? targetDir = GetArgValue(args, "--target");
+            if (string.IsNullOrWhiteSpace(targetDir))
+                targetDir = PathValidator.DefaultInstallDirectory;
+
+            FluentTheme.ApplyCurrentTheme(this);
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+            var splash = new UpdateSplashWindow(targetDir, cleanInstall: HasArg(args, "--clean-install"));
+            MainWindow = splash;
+            splash.Show();
             return;
         }
 

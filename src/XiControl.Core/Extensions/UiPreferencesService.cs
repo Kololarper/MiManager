@@ -22,7 +22,8 @@ public sealed record UiPreferencesSnapshot(
     bool ShowDeveloperOptionsInSidebar = false,
     bool DeveloperOptionsWarningAccepted = false,
     IReadOnlyDictionary<string, string>? CapabilityOverrides = null,
-    bool DebugModeEnabled = false);
+    bool DebugModeEnabled = false,
+    bool IncludePreReleasesInUpdates = false);
 
 /// <summary>
 /// Thread-safe single-writer authority for Mi Manager UI-owned preferences (<c>extensions.json</c>),
@@ -434,6 +435,20 @@ public sealed class UiPreferencesService
         Changed?.Invoke(next);
     }
 
+    public void SetIncludePreReleasesInUpdates(bool include)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.IncludePreReleasesInUpdates == include) return;
+            _cfg.IncludePreReleasesInUpdates = include;
+            _cfg.Save();
+            next = BuildSnapshot(_cfg);
+            _current = next;
+        }
+        Changed?.Invoke(next);
+    }
+
     /// <summary>
     /// Resets all user-configurable preferences and layouts to their default values while preserving
     /// migration flags, update metadata, and never touching backend configuration or system recovery.
@@ -482,5 +497,6 @@ public sealed class UiPreferencesService
         CapabilityOverrides: cfg.CapabilityOverrides is { Count: > 0 } co
             ? new Dictionary<string, string>(co, StringComparer.OrdinalIgnoreCase)
             : null,
-        DebugModeEnabled: cfg.DebugModeEnabled);
+        DebugModeEnabled: cfg.DebugModeEnabled,
+        IncludePreReleasesInUpdates: cfg.IncludePreReleasesInUpdates);
 }

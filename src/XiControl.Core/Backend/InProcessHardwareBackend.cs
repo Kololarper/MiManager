@@ -614,13 +614,36 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 break;
 
             case SetTouchpadEdgeSlidersCommand c:
+                bool modChanged = false;
+                if (c.Modifier is not null)
+                {
+                    _featureStore.SetTouchpadEdgeSliderModifier(c.Modifier);
+                    modChanged = true;
+                }
                 if (c.WidthMm is int ew) ctrl.SetTouchpadEdgeWidthMm(ew);
                 if (c.SwipesPerRange is int es) ctrl.SetTouchpadEdgeSwipes(es);
                 if (c.Swap is bool swap) ctrl.SetTouchpadEdgeSwap(swap);
                 if (c.ShowLevelOsd is bool lvlOsd) { cfg.TouchpadEdgeLevelOsd = lvlOsd; cfg.Save(); }
                 if (c.EdgeHaptics is bool eh) ctrl.SetTouchpadEdgeHaptics(eh);
                 if (c.EdgeHapticsMs is int ehMs) ctrl.SetTouchpadEdgeHapticsMs(ehMs);
-                if (c.Enabled is bool esOn) ctrl.SetTouchpadEdgeSliders(esOn);
+                if (c.Enabled is bool esOn)
+                {
+                    if (ModifierEdgeSliderController.IsModifierActive(_featureStore.TouchpadEdgeSliderModifier))
+                    {
+                        cfg.TouchpadEdgeSliders = esOn;
+                        cfg.Save();
+                        _host.ModifierEdgeSliders.Apply(allowRegistryChange: true);
+                    }
+                    else
+                    {
+                        ctrl.SetTouchpadEdgeSliders(esOn);
+                        _host.ModifierEdgeSliders.Apply(allowRegistryChange: false);
+                    }
+                }
+                else if (modChanged || c.WidthMm.HasValue || c.SwipesPerRange.HasValue)
+                {
+                    _host.ModifierEdgeSliders.Apply(allowRegistryChange: modChanged);
+                }
                 flags = SnapshotChangeFlags.Config;
                 break;
 
@@ -986,6 +1009,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             TouchpadEdgeSwipesPerRange = cfg.TouchpadEdgeSwipesPerRange,
             TouchpadEdgeSwap = cfg.TouchpadEdgeSwap,
             TouchpadEdgeLevelOsd = cfg.TouchpadEdgeLevelOsd,
+            TouchpadEdgeSliderModifier = _featureStore.TouchpadEdgeSliderModifier,
             TouchpadEdgeHapticsEnabled = cfg.TouchpadEdgeHaptics,
             TouchpadEdgeHapticsMs = cfg.TouchpadEdgeHapticsMs,
             TouchpadHeavyPressAction = cfg.TouchpadHeavyPressAction,

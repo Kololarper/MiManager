@@ -103,8 +103,26 @@ internal static class TouchpadAndKeysPages
         var levelSwitch = Win11Ui.Switch(cfg.TouchpadEdgeLevelOsd,
             on => _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(ShowLevelOsd: on)), cfg.TouchpadEdgeSlidersEnabled);
 
+        var modCombo = new ComboBox { MinWidth = 170, IsEnabled = cfg.TouchpadEdgeSlidersEnabled };
+        string[] modKeys = ["none", "ctrl", "shift", "alt"];
+        string[] modLabels = ["None (Always on)", "Ctrl", "Shift", "Alt"];
+        for (int i = 0; i < modLabels.Length; i++) modCombo.Items.Add(modLabels[i]);
+        int curModIdx = Array.FindIndex(modKeys, k => string.Equals(k, cfg.TouchpadEdgeSliderModifier, StringComparison.OrdinalIgnoreCase));
+        modCombo.SelectedIndex = curModIdx >= 0 ? curModIdx : 0;
+        modCombo.SelectionChanged += (_, _) =>
+        {
+            if (modCombo.SelectedIndex < 0 || modCombo.SelectedIndex >= modKeys.Length) return;
+            string chosen = modKeys[modCombo.SelectedIndex];
+            if (string.Equals(chosen, cfg.TouchpadEdgeSliderModifier, StringComparison.OrdinalIgnoreCase)) return;
+            _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Modifier: chosen));
+        };
+
         var edgeChildren = new List<UIElement>
         {
+            Win11Ui.ChildCard(
+                "Activation key",
+                "Require holding a key to slide. Restores the full touchpad for normal mousing and freezes the cursor while sliding (Ctrl/Shift avoid menu-bar focus).",
+                modCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.size"), Loc.T("settings.touchpad.edges.size.desc"), widthCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.speed"), Loc.T("settings.touchpad.edges.speed.desc"), speedCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.swap"), Loc.T("settings.touchpad.edges.swap.desc"), swapSwitch),

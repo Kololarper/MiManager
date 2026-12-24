@@ -8,7 +8,7 @@
     <AssemblyName>MiManager-Setup</AssemblyName>
     <AssemblyTitle>Mi Manager Setup</AssemblyTitle>
     <Product>Mi Manager Setup</Product>
-    <Version>0.8.3</Version>
+    <Version>0.9.1</Version>
     <ApplicationIcon>..\XiControl.WinUI\Assets\mi-manager.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

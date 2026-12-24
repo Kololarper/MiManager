@@ -9,6 +9,7 @@ internal sealed record BackendFeatureState
     public int SchemaVersion { get; init; } = 1;
     public bool EnergySaverEcoSync { get; init; } = true;
     public bool FiveFingerPinchScreenshot { get; init; } = true;
+    public string TouchpadEdgeSliderModifier { get; init; } = "none";
     public bool ImportedFromForkConfig { get; init; }
 }
 
@@ -41,6 +42,11 @@ internal sealed class BackendFeatureStore
     public bool FiveFingerPinchScreenshot
     {
         get { lock (_gate) return _state.FiveFingerPinchScreenshot; }
+    }
+
+    public string TouchpadEdgeSliderModifier
+    {
+        get { lock (_gate) return _state.TouchpadEdgeSliderModifier; }
     }
 
     public BackendFeatureStore(string? path = null)
@@ -99,6 +105,20 @@ internal sealed class BackendFeatureStore
             if (_state.FiveFingerPinchScreenshot == enabled && _state.ImportedFromForkConfig)
                 return;
             var next = _state with { FiveFingerPinchScreenshot = enabled, ImportedFromForkConfig = true };
+            if (SaveCore(_path, next))
+                _state = next;
+        }
+    }
+
+    public void SetTouchpadEdgeSliderModifier(string? modifier)
+    {
+        string normalized = ModifierEdgeSliderController.NormalizeModifier(modifier);
+        lock (_gate)
+        {
+            if (string.Equals(_state.TouchpadEdgeSliderModifier, normalized, StringComparison.OrdinalIgnoreCase)
+                && _state.ImportedFromForkConfig)
+                return;
+            var next = _state with { TouchpadEdgeSliderModifier = normalized, ImportedFromForkConfig = true };
             if (SaveCore(_path, next))
                 _state = next;
         }

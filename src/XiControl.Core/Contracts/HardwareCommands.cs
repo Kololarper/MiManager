@@ -160,7 +160,8 @@ public sealed record SetTouchpadEdgeSlidersCommand(
     bool? Swap = null,
     bool? ShowLevelOsd = null,
     bool? EdgeHaptics = null,
-    int? EdgeHapticsMs = null) : HardwareCommand;
+    int? EdgeHapticsMs = null,
+    string? Modifier = null) : HardwareCommand;
 public sealed record SetTouchpadHapticsCommand(
     HapticsVibration? Vibration = null,
     int? Pressure = null,

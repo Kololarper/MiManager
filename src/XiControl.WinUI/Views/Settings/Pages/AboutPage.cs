@@ -6,6 +6,7 @@ using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.Services;
 using XiControl.SystemIntegration;
+using XiControl.Updates;
 using XiControl.WinUI.Controls;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
@@ -17,61 +18,162 @@ internal static class AboutPage
     private const string UpstreamRepoUrl = "https://github.com/Oksion/XiControl";
     private const string UpstreamLicenseUrl = "https://github.com/Oksion/XiControl/blob/main/LICENSE";
     private const string UpstreamReleasesUrl = "https://github.com/Oksion/XiControl/releases";
+    private static DiscoveredUpdate? _discoveredUpdate;
+    private static VerifiedUpdatePackage? _verifiedUpdate;
+    private static string? _updateStatusMessage;
+    private static bool _isChecking;
+    private static bool _isDownloading;
 
     public static UIElement Build(SettingsContext ctx, Action rebuild, Action<string>? navigate = null)
     {
         var caps = ctx.Store.Current.Capabilities;
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.about"), ForkLoc.T("ext.app.tagline"));
 
-        // App Identity & Version Card
+        // App Identity & Version Card (Phase 6 — GitHub Releases Update Engine)
         string ver = AppVersion();
-        var updateState = ctx.Updates.GetMiManagerState();
-        var upd = updateState.Release;
-        var status = updateState.Status;
+        var dq = stack.DispatcherQueue;
+        var curVersion = UpdateSignatureVerifier.TryParseReleaseVersion(ver, out var pv, out _)
+            ? pv
+            : new Version(0, 9, 0, 0);
 
-        UIElement updateRight;
-        string? updateNote = null;
-        if (!ctx.Updates.IsMiManagerFeedConfigured)
+        var checkBtn = new Button
         {
-            updateRight = Win11Ui.ValueText(ForkLoc.T("ext.about.updates.unconfigured"));
-        }
-        else if (status == UpdateStatus.Available && upd is not null)
+            Content = _isChecking ? "Checking…" : "Check for updates",
+            IsEnabled = !_isChecking && !_isDownloading,
+        };
+        checkBtn.Click += (_, _) =>
         {
-            updateNote = Loc.T("settings.updates.available", upd.Tag);
-            var openBtn = new Button { Content = Loc.T("settings.updates.open") };
-            openBtn.Click += (_, _) => DesktopLaunchService.OpenUrl(upd.Url);
-            updateRight = openBtn;
-        }
-        else
-        {
-            updateNote = status switch
+            if (_isChecking || _isDownloading) return;
+            _isChecking = true;
+            _updateStatusMessage = "Checking GitHub Releases…";
+            bool includePre = ctx.UiPrefs.Current.IncludePreReleasesInUpdates;
+            rebuild();
+            _ = Task.Run(async () =>
             {
-                UpdateStatus.DevBuild when upd is not null => Loc.T("settings.updates.dev", upd.Tag),
-                UpdateStatus.UpToDate => Loc.T("settings.updates.uptodate"),
-                UpdateStatus.Failed => Loc.T("settings.updates.failed"),
-                _ => null,
-            };
-            var checkNow = new Button { Content = Loc.T("settings.updates.now") };
-            checkNow.Click += (_, _) =>
-            {
-                _ = Task.Run(async () =>
+                DiscoveredUpdate? found = null;
+                string? status;
+                bool succeeded = false;
+                try
                 {
-                    await ctx.Updates.CheckMiManagerUpdatesAsync(force: true).ConfigureAwait(false);
-                    stack.DispatcherQueue.TryEnqueue(() => rebuild());
+                    var (upd, err) = await UpdateEngine.CheckForUpdateWithStatusAsync(
+                        curVersion,
+                        includePre).ConfigureAwait(false);
+                    if (err is not null)
+                    {
+                        status = err;
+                    }
+                    else
+                    {
+                        succeeded = true;
+                        found = upd;
+                        status = found is not null
+                            ? $"Update available: {found.Tag}{(found.IsPreRelease ? " (Pre-release)" : "")}"
+                            : "You're up to date.";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    status = $"Update check failed: {ex.Message}";
+                }
+
+                dq.TryEnqueue(() =>
+                {
+                    _isChecking = false;
+                    if (succeeded)
+                    {
+                        _discoveredUpdate = found;
+                        _verifiedUpdate = null;
+                    }
+                    _updateStatusMessage = status;
+                    rebuild();
                 });
-            };
-            updateRight = checkNow;
-        }
+            });
+        };
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "mi-manager.png");
         var versionCard = Win11Ui.Card(
             $"Mi Manager  {ver}",
-            "GPL-3.0 · WinUI 3" + (updateNote is not null ? $"  ·  {updateNote}" : ""),
-            updateRight,
+            "GPL-3.0 · WinUI 3" + (!string.IsNullOrWhiteSpace(_updateStatusMessage) ? $"  ·  {_updateStatusMessage}" : ""),
+            checkBtn,
             FluentRegularIcon.Info);
         if (File.Exists(iconPath))
             versionCard.SetCustomIcon(new Image { Source = new BitmapImage(new Uri(iconPath)), Width = 32, Height = 32 });
         stack.Children.Add(versionCard);
+
+        // Discovered / Verified update card with Release Notes, Download & Verify, and Update now
+        if (_discoveredUpdate is { } rel)
+        {
+            var progressBar = new ProgressBar { Minimum = 0, Maximum = 1, Value = 0, Width = 140, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+            var actionBtn = new Button
+            {
+                Content = _verifiedUpdate is not null ? "Update now" : "Download update",
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            actionBtn.Click += (_, _) =>
+            {
+                if (_isDownloading) return;
+
+                if (_verifiedUpdate is { } ready)
+                {
+                    string installDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+                    string args = ready.RequiresCleanInstall
+                        ? $"--update --clean-install --target \"{installDir}\""
+                        : $"--update --target \"{installDir}\"";
+                    DesktopLaunchService.LaunchExecutable(ready.PackagePath, args);
+                    ctx.Navigator.RequestExit();
+                    return;
+                }
+
+                _isDownloading = true;
+                bool allowPre = ctx.UiPrefs.Current.IncludePreReleasesInUpdates;
+                actionBtn.IsEnabled = false;
+                checkBtn.IsEnabled = false;
+                actionBtn.Content = "Downloading…";
+                progressBar.Visibility = Visibility.Visible;
+                var progress = new Progress<double>(p => dq.TryEnqueue(() => progressBar.Value = p));
+
+                _ = Task.Run(async () =>
+                {
+                    var (pkg, err) = await UpdateEngine.DownloadAndVerifyAsync(
+                        rel, curVersion, progress, allowPreReleases: allowPre).ConfigureAwait(false);
+                    dq.TryEnqueue(() =>
+                    {
+                        _isDownloading = false;
+                        progressBar.Visibility = Visibility.Collapsed;
+                        if (pkg is not null)
+                        {
+                            _verifiedUpdate = pkg;
+                            _updateStatusMessage = pkg.RequiresCleanInstall
+                                ? $"Verified {pkg.Release.Tag} (clean install required)"
+                                : $"Verified {pkg.Release.Tag} — ready to install";
+                        }
+                        else
+                        {
+                            _updateStatusMessage = err ?? "Update verification failed.";
+                        }
+                        rebuild();
+                    });
+                });
+            };
+
+            var rightRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { progressBar, actionBtn },
+            };
+
+            string notes = string.IsNullOrWhiteSpace(rel.ReleaseNotes)
+                ? "Release notes are available on GitHub."
+                : rel.ReleaseNotes.Trim();
+            stack.Children.Add(Win11Ui.Card(
+                $"Mi Manager {rel.Tag}{(rel.IsPreRelease ? " (Pre-release)" : "")}",
+                notes.Length > 260 ? notes[..260] + "…" : notes,
+                rightRow,
+                FluentRegularIcon.ArrowSync));
+        }
 
         // Credits & Acknowledgements
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.about.links")));
@@ -184,7 +286,7 @@ internal static class AboutPage
 
     private static string AppVersion()
     {
-        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.8.3"; }
-        catch { return "0.8.3"; }
+        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.9.1"; }
+        catch { return "0.9.1"; }
     }
 }
