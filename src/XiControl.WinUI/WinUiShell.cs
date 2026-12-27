@@ -83,10 +83,17 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
         _store.Changed += OnSnapshotChanged;
         _updates.MiManagerUpdateFound += OnMiManagerUpdateFound;
 
-        // Keep cached UI language mirrored in extensions.json for WakeRunning() dialogs
+        // Sync GUI process Loc.Current and mirror cached language in extensions.json for WakeRunning() dialogs
         string initialLang = store.Current.Config.Language;
         if (!string.IsNullOrWhiteSpace(initialLang))
+        {
+            Loc.Current = initialLang;
             _uiPrefs.SetCachedLanguage(initialLang);
+        }
+        else
+        {
+            Loc.Current = UiPreferencesService.ReadCachedLanguageOrDefault();
+        }
 
         var initIcon = TrayIcons.ForMode(null, Theme.TaskbarIsLight());
         _tray.Show(initIcon.Handle, "Mi Manager");
@@ -226,7 +233,20 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
             ApplyOsdSettings();
             ApplyTrayMetricSettings();
             if (!string.IsNullOrWhiteSpace(snap.Config.Language))
+            {
                 _uiPrefs?.SetCachedLanguage(snap.Config.Language);
+                if (!string.Equals(Loc.Current, snap.Config.Language, StringComparison.OrdinalIgnoreCase))
+                {
+                    Loc.Current = snap.Config.Language;
+                    UiDispatcher.Post(() =>
+                    {
+                        if (_disposed) return;
+                        _settings?.RefreshLocalization();
+                        _quickPanel?.RefreshUi();
+                        _monitor?.RefreshLocalizedLabels();
+                    });
+                }
+            }
         }
     }
 
@@ -351,6 +371,8 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 UiDispatcher.Post(() =>
                 {
                     if (_disposed) return;
+                    if (_store?.Current.Config.Language is { Length: > 0 } lang)
+                        Loc.Current = lang;
                     _settings?.RefreshLocalization();
                     _quickPanel?.RefreshUi();
                     _monitor?.RefreshLocalizedLabels();

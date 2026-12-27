@@ -29,7 +29,8 @@ internal static class PerfAndDisplayPages
 
         // Mode visibility per power source
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.perf.modes")));
-        stack.Children.Add(Win11Ui.Caption(Loc.T("settings.perf.modes.note")));
+        string activeSourceLabel = st.IsAcOnline ? Loc.T("settings.perf.modes.ac") : Loc.T("settings.perf.modes.battery");
+        stack.Children.Add(Win11Ui.Caption($"{Loc.T("settings.perf.modes.note")}  (Currently: {activeSourceLabel})"));
 
         bool ac = editingAc ?? st.IsAcOnline;
         if (editingAc is null) setEditingAc(ac);
@@ -142,20 +143,24 @@ internal static class PerfAndDisplayPages
             ],
             isExpanded: curStrat == StartStrategy.Profiles));
 
-        // Windows Power Mode Sync + Windows Energy Saver <-> Eco Mode bidirectional sync
+        // Windows Power Mode Sync (one-way) + Windows Energy Saver <-> Eco Mode sync (two-way)
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.perf.winpower")));
         bool blocked = caps.PowerModeSyncBlockedByOemService;
         stack.Children.Add(Win11Ui.Card(
-            Loc.T("settings.perf.winpower.sync"),
-            Loc.T(blocked ? "settings.perf.winpower.blocked" : "settings.perf.winpower.sync.desc"),
+            $"{Loc.T("settings.perf.winpower.sync")} (one-way)",
+            blocked
+                ? Loc.T("settings.perf.winpower.blocked")
+                : $"{Loc.T("settings.perf.winpower.sync.desc")}  Maps Eco/Quiet → Efficiency, Auto/Balance → Balanced, Turbo/Full → Performance.",
             Win11Ui.Switch(cfg.WindowsPowerModeSync, on => _ = ctx.Backend.ExecuteAsync(new SetWindowsPowerModeSyncCommand(on)), isEnabled: !blocked),
             FluentRegularIcon.Gauge));
 
         stack.Children.Add(Win11Ui.Card(
-            ForkLoc.T("ext.perf.energysaver"),
-            ForkLoc.T("ext.perf.energysaver.desc"),
+            $"{ForkLoc.T("ext.perf.energysaver")} (two-way)",
+            $"{ForkLoc.T("ext.perf.energysaver.desc")}  Separate from Windows Power Mode above; controls the Energy Saver toggle (leaf icon).",
             Win11Ui.Switch(cfg.EnergySaverEcoSync, on => _ = ctx.Backend.ExecuteAsync(new SetEnergySaverEcoSyncCommand(on))),
             FluentRegularIcon.BatterySaver));
+        stack.Children.Add(Win11Ui.Caption(
+            "Note: On some Windows 11 builds, the Energy Saver threshold cannot automatically engage Energy Saver while plugged in (AC). Windows Power Mode sync above continues to apply Best power efficiency in Eco mode on AC."));
 
         if (blocked)
         {

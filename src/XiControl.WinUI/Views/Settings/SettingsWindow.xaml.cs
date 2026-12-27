@@ -267,9 +267,10 @@ public sealed partial class SettingsWindow : Window
         _ => key,
     };
 
-    private static string SidebarRouteFor(string route) => route switch
+    private string SidebarRouteFor(string route) => route switch
     {
         "drivers" => "system",
+        "developer" when !_ctx.UiPrefs.Current.ShowDeveloperOptionsInSidebar => "about",
         _ => route,
     };
 
@@ -357,7 +358,7 @@ public sealed partial class SettingsWindow : Window
         if (_suppressNav) return;
         if (args.SelectedItem is NavigationViewItem item && item.Tag is string route)
         {
-            if (route == _activeRoute && _activeRoute != "drivers")
+            if (route == _activeRoute && _activeRoute != "drivers" && !(_activeRoute == "developer" && !_ctx.UiPrefs.Current.ShowDeveloperOptionsInSidebar))
                 return;
 
             _history.Push(_activeRoute);
@@ -424,8 +425,11 @@ public sealed partial class SettingsWindow : Window
 
     private void OnBreadcrumbItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
     {
-        if (args.Index == 0 && _activeRoute == "drivers")
+        if (args.Index != 0) return;
+        if (_activeRoute == "drivers")
             NavigateTo("system");
+        else if (_activeRoute == "developer")
+            NavigateTo("about");
     }
 
     private void RenderActivePage(bool preserveScroll, bool animateEntrance)
@@ -454,6 +458,11 @@ public sealed partial class SettingsWindow : Window
         if (_activeRoute == "drivers")
         {
             SubPageBreadcrumb.ItemsSource = new[] { ForkLoc.T("ext.nav.system"), Loc.T("settings.tab.drivers") };
+            SubPageBreadcrumb.Visibility = Visibility.Visible;
+        }
+        else if (_activeRoute == "developer" && !_ctx.UiPrefs.Current.ShowDeveloperOptionsInSidebar)
+        {
+            SubPageBreadcrumb.ItemsSource = new[] { Loc.T("settings.tab.about"), "Developer Options" };
             SubPageBreadcrumb.Visibility = Visibility.Visible;
         }
         else

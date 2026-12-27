@@ -57,6 +57,10 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     private bool? _cachedTouchpadOn;
     private bool? _cachedTouchscreenOn;
     private bool _cachedAutoStartOn;
+    private Timer? _powerPollTimer;
+    private bool _lastPowerOnline;
+    private int _lastPowerBattPct = -1;
+    private int _adapterWattsRefreshSeq;
     private volatile bool _disposed;
 
     public BackendSnapshot CurrentSnapshot => Volatile.Read(ref _snapshot);
@@ -116,10 +120,17 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         _host.StateInvalidated += OnHostStateInvalidated;
         _host.EnergySaverSync.EnergySaverChanged += OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        _host.PowerEvents.PowerModeChanged += OnPowerModeChanged;
+
+        var initialPower = PowerStatus.Read();
+        _lastPowerOnline = PowerLine.IsOnline(initialPower.LineStatus);
+        _lastPowerBattPct = initialPower.BatteryPercent ?? -1;
 
         _cachedEnergySaverOn = _host.EnergySaverSync.CachedEnergySaverOn;
         _cachedAutoStartOn = _host.Controller.AutoStartEnabled;
         _snapshot = BuildSnapshot(Interlocked.Increment(ref _revision));
+
+        _powerPollTimer = new Timer(_ => PollPowerStatus(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 
         _commandChannel = Channel.CreateUnbounded<PendingCommand>(new UnboundedChannelOptions
         {
@@ -615,34 +626,47 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
             case SetTouchpadEdgeSlidersCommand c:
                 bool modChanged = false;
+                string prevMod = _featureStore.TouchpadEdgeSliderModifier;
                 if (c.Modifier is not null)
                 {
                     _featureStore.SetTouchpadEdgeSliderModifier(c.Modifier);
-                    modChanged = true;
+                    modChanged = !string.Equals(prevMod, _featureStore.TouchpadEdgeSliderModifier, StringComparison.OrdinalIgnoreCase);
+                    Log.Write($"SetTouchpadEdgeSliders: modifier {prevMod} -> {_featureStore.TouchpadEdgeSliderModifier} (changed={modChanged})");
                 }
-                if (c.WidthMm is int ew) ctrl.SetTouchpadEdgeWidthMm(ew);
-                if (c.SwipesPerRange is int es) ctrl.SetTouchpadEdgeSwipes(es);
-                if (c.Swap is bool swap) ctrl.SetTouchpadEdgeSwap(swap);
-                if (c.ShowLevelOsd is bool lvlOsd) { cfg.TouchpadEdgeLevelOsd = lvlOsd; cfg.Save(); }
-                if (c.EdgeHaptics is bool eh) ctrl.SetTouchpadEdgeHaptics(eh);
-                if (c.EdgeHapticsMs is int ehMs) ctrl.SetTouchpadEdgeHapticsMs(ehMs);
-                if (c.Enabled is bool esOn)
+
+                bool modifierMode = ModifierEdgeSliderController.IsModifierActive(_featureStore.TouchpadEdgeSliderModifier);
+                if (modifierMode)
                 {
-                    if (ModifierEdgeSliderController.IsModifierActive(_featureStore.TouchpadEdgeSliderModifier))
-                    {
-                        cfg.TouchpadEdgeSliders = esOn;
-                        cfg.Save();
-                        _host.ModifierEdgeSliders.Apply(allowRegistryChange: true);
-                    }
-                    else
+                    // Update cfg directly in modifier mode so upstream AppController never spawns
+                    // Task.Run(_edges.Apply) in the background and re-attaches un-gated sliders or SuperCurtains.
+                    bool dirty = false;
+                    if (c.WidthMm is int ew) { cfg.TouchpadEdgeWidthMm = TouchpadEdgeSliders.NormalizeWidthMm(ew); dirty = true; }
+                    if (c.SwipesPerRange is int es) { cfg.TouchpadEdgeSwipesPerRange = EdgeSlideScale.Normalize(es); dirty = true; }
+                    if (c.Swap is bool swap) { cfg.TouchpadEdgeSwap = swap; dirty = true; }
+                    if (c.ShowLevelOsd is bool lvlOsd) { cfg.TouchpadEdgeLevelOsd = lvlOsd; dirty = true; }
+                    if (c.EdgeHaptics is bool eh) { cfg.TouchpadEdgeHaptics = eh; dirty = true; }
+                    if (c.EdgeHapticsMs is int ehMs) { cfg.TouchpadEdgeHapticsMs = Math.Clamp(ehMs, 50, 500); dirty = true; }
+                    if (c.Enabled is bool esOn) { cfg.TouchpadEdgeSliders = esOn; dirty = true; }
+                    if (dirty) cfg.Save();
+                    _host.ModifierEdgeSliders.Apply(allowRegistryChange: modChanged || c.Enabled.HasValue);
+                }
+                else
+                {
+                    if (c.WidthMm is int ew) ctrl.SetTouchpadEdgeWidthMm(ew);
+                    if (c.SwipesPerRange is int es) ctrl.SetTouchpadEdgeSwipes(es);
+                    if (c.Swap is bool swap) ctrl.SetTouchpadEdgeSwap(swap);
+                    if (c.ShowLevelOsd is bool lvlOsd) { cfg.TouchpadEdgeLevelOsd = lvlOsd; cfg.Save(); }
+                    if (c.EdgeHaptics is bool eh) ctrl.SetTouchpadEdgeHaptics(eh);
+                    if (c.EdgeHapticsMs is int ehMs) ctrl.SetTouchpadEdgeHapticsMs(ehMs);
+                    if (c.Enabled is bool esOn)
                     {
                         ctrl.SetTouchpadEdgeSliders(esOn);
                         _host.ModifierEdgeSliders.Apply(allowRegistryChange: false);
                     }
-                }
-                else if (modChanged || c.WidthMm.HasValue || c.SwipesPerRange.HasValue)
-                {
-                    _host.ModifierEdgeSliders.Apply(allowRegistryChange: modChanged);
+                    else if (modChanged)
+                    {
+                        _host.ModifierEdgeSliders.Apply(allowRegistryChange: true);
+                    }
                 }
                 flags = SnapshotChangeFlags.Config;
                 break;
@@ -666,11 +690,15 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 break;
 
             case SetAutoStartCommand c:
-                ctrl.ToggleAutoStart(c.Enabled);
-                // Re-read real Task Scheduler state shortly on background thread
+                // Execute synchronously inside the backend worker (off the UI thread) so we never
+                // race upstream AppController.ToggleAutoStart's fire-and-forget Task.Run(schtasks.exe).
+                try { AutoStart.Set(c.Enabled); }
+                catch (Exception ex) { Log.Ex("SetAutoStartCommand", ex); }
                 _cachedAutoStartOn = AutoStart.IsEnabled();
+                cfg.AutoStart = _cachedAutoStartOn;
+                cfg.Save();
                 _host.DeviceState.UpdateAutoStart(_cachedAutoStartOn);
-                flags = SnapshotChangeFlags.State;
+                flags = SnapshotChangeFlags.State | SnapshotChangeFlags.Config;
                 break;
 
             case SetStartMenuShortcutCommand c:
@@ -819,7 +847,11 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
             try
             {
-                _cachedAdapterWatts = PowerLine.IsOnline() ? _host.Mifs.GetAdapterWatts() : 0;
+                var ps = PowerStatus.Read();
+                bool online = PowerLine.IsOnline(ps.LineStatus);
+                _lastPowerOnline = online;
+                _lastPowerBattPct = ps.BatteryPercent ?? -1;
+                _cachedAdapterWatts = online ? _host.Mifs.GetAdapterWatts() : 0;
             }
             catch { _cachedAdapterWatts = 0; }
 
@@ -852,6 +884,98 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     }
 
     private void OnDisplaySettingsChanged() => PublishSnapshot(SnapshotChangeFlags.Capabilities);
+
+    private void OnPowerModeChanged(PowerModes mode)
+    {
+        if (_disposed || mode is not (PowerModes.StatusChange or PowerModes.Resume)) return;
+        var ps = PowerStatus.Read();
+        bool online = PowerLine.IsOnline(ps.LineStatus);
+        bool onlineChanged = online != _lastPowerOnline;
+        _lastPowerOnline = online;
+        _lastPowerBattPct = ps.BatteryPercent ?? -1;
+
+        if (!online)
+        {
+            Interlocked.Increment(ref _adapterWattsRefreshSeq);
+            _cachedAdapterWatts = 0;
+        }
+
+        PublishSnapshot(SnapshotChangeFlags.State);
+
+        if (online && (onlineChanged || mode == PowerModes.Resume || _cachedAdapterWatts <= 0))
+            RefreshAdapterWattsAsync();
+    }
+
+    private void PollPowerStatus()
+    {
+        if (_disposed) return;
+        try
+        {
+            var ps = PowerStatus.Read();
+            bool online = PowerLine.IsOnline(ps.LineStatus);
+            int pct = ps.BatteryPercent ?? -1;
+            bool onlineChanged = online != _lastPowerOnline;
+            bool pctChanged = pct != _lastPowerBattPct;
+            if (!onlineChanged && !pctChanged) return;
+
+            _lastPowerOnline = online;
+            _lastPowerBattPct = pct;
+
+            if (onlineChanged && !online)
+            {
+                Interlocked.Increment(ref _adapterWattsRefreshSeq);
+                _cachedAdapterWatts = 0;
+            }
+
+            PublishSnapshot(SnapshotChangeFlags.State);
+
+            if (onlineChanged && online)
+                RefreshAdapterWattsAsync();
+        }
+        catch { /* ignore transient syscall errors */ }
+    }
+
+    private void RefreshAdapterWattsAsync()
+    {
+        int seq = Interlocked.Increment(ref _adapterWattsRefreshSeq);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (_disposed || seq != Volatile.Read(ref _adapterWattsRefreshSeq) || !PowerLine.IsOnline())
+                    return;
+
+                int watts = _host.Mifs.GetAdapterWatts();
+                if (_disposed || seq != Volatile.Read(ref _adapterWattsRefreshSeq) || !PowerLine.IsOnline())
+                    return;
+
+                if (watts != _cachedAdapterWatts)
+                {
+                    _cachedAdapterWatts = watts;
+                    PublishSnapshot(SnapshotChangeFlags.State);
+                }
+
+                // Some PD chargers settle wattage shortly after plug-in.
+                if (watts <= 0)
+                {
+                    await Task.Delay(1500).ConfigureAwait(false);
+                    if (_disposed || seq != Volatile.Read(ref _adapterWattsRefreshSeq) || !PowerLine.IsOnline())
+                        return;
+
+                    int retryWatts = _host.Mifs.GetAdapterWatts();
+                    if (_disposed || seq != Volatile.Read(ref _adapterWattsRefreshSeq) || !PowerLine.IsOnline())
+                        return;
+
+                    if (retryWatts != _cachedAdapterWatts)
+                    {
+                        _cachedAdapterWatts = retryWatts;
+                        PublishSnapshot(SnapshotChangeFlags.State);
+                    }
+                }
+            }
+            catch { /* ignore */ }
+        });
+    }
 
     private long PublishSnapshot(SnapshotChangeFlags flags)
     {
@@ -1118,9 +1242,13 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             _alsLease = null;
         }
 
+        _powerPollTimer?.Dispose();
+        _powerPollTimer = null;
+
         _host.StateInvalidated -= OnHostStateInvalidated;
         _host.EnergySaverSync.EnergySaverChanged -= OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _host.PowerEvents.PowerModeChanged -= OnPowerModeChanged;
 
         _brightnessWriter.Dispose();
         _host.Dispose();

@@ -95,25 +95,23 @@ internal sealed class QuickPanelPalette
         return true;
     }
 
-    public SolidColorBrush CreateRootBackground() => new(IsDark
-        ? Windows.UI.Color.FromArgb(56, 28, 28, 32)
-        : Windows.UI.Color.FromArgb(72, 249, 249, 252));
+    public SolidColorBrush CreateRootBackground() => Transparent;
 
     public SolidColorBrush CreateRootBorderBrush() => new(IsDark
-        ? Windows.UI.Color.FromArgb(52, 255, 255, 255)
-        : Windows.UI.Color.FromArgb(30, 0, 0, 0));
+        ? Windows.UI.Color.FromArgb(46, 255, 255, 255)
+        : Windows.UI.Color.FromArgb(26, 0, 0, 0));
 
     public SolidColorBrush CreateDividerBrush() => new(IsDark
-        ? Windows.UI.Color.FromArgb(30, 255, 255, 255)
-        : Windows.UI.Color.FromArgb(22, 0, 0, 0));
+        ? Windows.UI.Color.FromArgb(26, 255, 255, 255)
+        : Windows.UI.Color.FromArgb(20, 0, 0, 0));
 
     public SolidColorBrush CreateAvailableTrayBackground() => new(IsDark
-        ? Windows.UI.Color.FromArgb(32, 0, 0, 0)
-        : Windows.UI.Color.FromArgb(14, 0, 0, 0));
+        ? Windows.UI.Color.FromArgb(24, 0, 0, 0)
+        : Windows.UI.Color.FromArgb(10, 0, 0, 0));
 
     public SolidColorBrush CreateFooterBackground() => new(IsDark
-        ? Windows.UI.Color.FromArgb(72, 16, 16, 20)
-        : Windows.UI.Color.FromArgb(26, 0, 0, 0));
+        ? Windows.UI.Color.FromArgb(38, 12, 12, 16)
+        : Windows.UI.Color.FromArgb(18, 0, 0, 0));
 
     public SolidColorBrush CreateDragGhostBackground() => new(IsDark
         ? Windows.UI.Color.FromArgb(240, 38, 38, 42)

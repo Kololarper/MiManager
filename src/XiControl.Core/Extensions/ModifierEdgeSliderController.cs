@@ -76,6 +76,7 @@ internal sealed class ModifierEdgeSliderController : IDisposable
 
     private bool _attached;
     private bool _activeMode;
+    private string _lastAppliedModifier = "none";
     private bool _slidDuringAltHold;
     private int _pendingBrightness;
     private int _pendingTaps;
@@ -138,6 +139,9 @@ internal sealed class ModifierEdgeSliderController : IDisposable
 
     public bool IsModifierModeActive => _activeMode;
 
+    public event Action<int>? BrightnessChanged;
+    public event Action<int>? VolumeChanged;
+
     /// <summary>Reconciles runtime state with config. Call on startup (noRegistryWrite=true) or after user edits.</summary>
     public void Apply(bool allowRegistryChange)
     {
@@ -145,6 +149,20 @@ internal sealed class ModifierEdgeSliderController : IDisposable
 
         Reconfigure();
         string mod = NormalizeModifier(_getModifier());
+        bool modSwitched = !string.Equals(_lastAppliedModifier, mod, StringComparison.OrdinalIgnoreCase);
+        if (modSwitched)
+        {
+            Log.Write($"ModifierEdgeSliders: modifier {_lastAppliedModifier} -> {mod}");
+            _lastAppliedModifier = mod;
+            _suppressCursor = false;
+            _slidDuringAltHold = false;
+            _resync = true;
+            _volResync = true;
+            _pulseFresh = true;
+            Interlocked.Exchange(ref _pendingBrightness, 0);
+            Interlocked.Exchange(ref _pendingTaps, 0);
+            lock (_lock) { _gesture.Reset(); }
+        }
         bool wantModifierMode = _cfg.TouchpadEdgeSliders && _pad.Available && mod != "none";
 
         if (wantModifierMode)
@@ -330,6 +348,7 @@ internal sealed class ModifierEdgeSliderController : IDisposable
                 _level = next;
                 Brightness.SetAsUser(next);
             }
+            BrightnessChanged?.Invoke(next);
         }
         catch (Exception ex) { Log.Ex("ModifierEdgeSliders.Brightness", ex); }
     }
@@ -344,7 +363,8 @@ internal sealed class ModifierEdgeSliderController : IDisposable
                 _volResync = false;
                 _audio.Refresh();
             }
-            _audio.Step(delta);
+            if (_audio.Step(delta) is int vol)
+                VolumeChanged?.Invoke(vol);
         }
         catch (Exception ex) { Log.Ex("ModifierEdgeSliders.Volume", ex); }
     }

@@ -827,22 +827,40 @@ internal static class HomePage
     {
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
-        var visibleModes = snap.State.VisiblePerfModes;
+        var liveVisibleModes = snap.State.VisiblePerfModes;
 
         var modeCombo = new ComboBox { MinWidth = 144 };
-        foreach (var m in visibleModes)
-            modeCombo.Items.Add(Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto"));
-
         bool suppressModeChange = false;
-        if (snap.State.ActivePerfMode is PerfMode cachedMode)
+
+        void SyncModeCombo(HardwareStateSnapshot st)
         {
-            int idx = visibleModes.IndexOf(cachedMode);
-            if (idx >= 0) modeCombo.SelectedIndex = idx;
+            suppressModeChange = true;
+            try
+            {
+                if (!liveVisibleModes.SequenceEqual(st.VisiblePerfModes)
+                    || (modeCombo.Items.Count == 0 && st.VisiblePerfModes.Length > 0))
+                {
+                    liveVisibleModes = st.VisiblePerfModes;
+                    modeCombo.Items.Clear();
+                    foreach (var m in liveVisibleModes)
+                        modeCombo.Items.Add(Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto"));
+                }
+
+                int idx = st.ActivePerfMode is PerfMode cur ? liveVisibleModes.IndexOf(cur) : -1;
+                if (modeCombo.SelectedIndex != idx)
+                    modeCombo.SelectedIndex = idx;
+            }
+            finally
+            {
+                suppressModeChange = false;
+            }
         }
+
+        SyncModeCombo(snap.State);
         modeCombo.SelectionChanged += (_, _) =>
         {
-            if (suppressModeChange || modeCombo.SelectedIndex < 0 || modeCombo.SelectedIndex >= visibleModes.Length) return;
-            _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(visibleModes[modeCombo.SelectedIndex]));
+            if (suppressModeChange || modeCombo.SelectedIndex < 0 || modeCombo.SelectedIndex >= liveVisibleModes.Length) return;
+            _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(liveVisibleModes[modeCombo.SelectedIndex]));
         };
 
         bool suppressCare = false;
@@ -858,31 +876,29 @@ internal static class HomePage
                 _ = ctx.Backend.ExecuteAsync(new SetEnergySaverCommand(on));
         });
 
+        var dq = modeCombo.DispatcherQueue;
         void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
         {
             if (isDisposed()) return;
-            try
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config)) == 0) return;
+            dq.TryEnqueue(() =>
             {
-                if (next.State.ActivePerfMode is PerfMode cur)
+                if (isDisposed()) return;
+                try
                 {
-                    suppressModeChange = true;
-                    int idx = visibleModes.IndexOf(cur);
-                    if (idx >= 0 && modeCombo.SelectedIndex != idx)
-                        modeCombo.SelectedIndex = idx;
-                    suppressModeChange = false;
-                }
-                suppressCare = true;
-                if (careSwitch.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
-                else careSwitch.IsOn = next.Config.ChargeCareEnabled;
-                suppressCare = false;
+                    SyncModeCombo(next.State);
 
-                suppressEs = true;
-                if (esSwitch.Tag is Action<bool> setEs) setEs(next.State.IsEnergySaverActive);
-                else esSwitch.IsOn = next.State.IsEnergySaverActive;
-                suppressEs = false;
-            }
-            catch { /* unloaded */ }
-            finally { suppressModeChange = false; suppressCare = false; suppressEs = false; }
+                    suppressCare = true;
+                    if (careSwitch.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
+                    else careSwitch.IsOn = next.Config.ChargeCareEnabled;
+
+                    suppressEs = true;
+                    if (esSwitch.Tag is Action<bool> setEs) setEs(next.State.IsEnergySaverActive);
+                    else esSwitch.IsOn = next.State.IsEnergySaverActive;
+                }
+                catch { /* unloaded */ }
+                finally { suppressCare = false; suppressEs = false; }
+            });
         }
         ctx.Store.Changed += OnStoreChanged;
         cleanupActions.Add(() => ctx.Store.Changed -= OnStoreChanged);

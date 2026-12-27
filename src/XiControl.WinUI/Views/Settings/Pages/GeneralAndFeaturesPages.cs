@@ -39,6 +39,7 @@ internal static class GeneralAndFeaturesPages
             if (langCombo.SelectedIndex >= 0 && langCombo.SelectedIndex < langs.Length)
             {
                 string code = langs[langCombo.SelectedIndex].Culture;
+                Loc.Current = code;
                 ctx.UiPrefs.SetCachedLanguage(code);
                 _ = ctx.Backend.ExecuteAsync(new SetLanguageCommand(code));
                 rebuild();
@@ -133,7 +134,7 @@ internal static class GeneralAndFeaturesPages
         return stack;
     }
 
-    public static UIElement BuildBattery(Window ownerWindow, SettingsContext ctx, Action rebuild)
+    public static SettingsPageView BuildBattery(Window ownerWindow, SettingsContext ctx, Action rebuild)
     {
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
@@ -141,38 +142,68 @@ internal static class GeneralAndFeaturesPages
         var caps = snap.Capabilities;
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.battery"), Loc.T("settings.battery.sub"));
 
-        // Windows 11 Power & Battery Hero Status Card
-        bool online = st.IsAcOnline;
-        int pctVal = st.BatteryPercent ?? 0;
-
-        string BaseHeroSub() => online
-            ? (cfg.TravelModeEnabled ? Loc.T("osd.travel.sub", cfg.TravelLimitPercent)
-                : cfg.ChargeCareEnabled ? Loc.T("osd.charging.limited", cfg.CareLimitPercent)
+        // Windows 11 Power & Battery Hero Status Card (live-synced via Store.Changed)
+        string FormatHeroSub(HardwareStateSnapshot curSt, HardwareConfigSnapshot curCfg) => curSt.IsAcOnline
+            ? (curCfg.TravelModeEnabled ? Loc.T("osd.travel.sub", curCfg.TravelLimitPercent)
+                : curCfg.ChargeCareEnabled ? Loc.T("osd.charging.limited", curCfg.CareLimitPercent)
                 : Loc.T("osd.charging"))
             : Loc.T("osd.onbattery");
 
-        var barPanel = new StackPanel { Width = 190, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        string heroPctText = st.BatteryPercent is int p ? $"{p}%" : "—";
-        if (online && st.AdapterWatts > 0)
-            heroPctText += $" · {Loc.T("osd.charger.watts", st.AdapterWatts)}";
+        string FormatHeroValue(HardwareStateSnapshot curSt)
+        {
+            string text = curSt.BatteryPercent is int p ? $"{p}%" : "—";
+            if (curSt.IsAcOnline && curSt.AdapterWatts > 0)
+                text += $" · {Loc.T("osd.charger.watts", curSt.AdapterWatts)}";
+            return text;
+        }
 
+        var barPanel = new StackPanel { Width = 190, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         var wattLabel = new TextBlock
         {
-            Text = heroPctText,
+            Text = FormatHeroValue(st),
             FontSize = 20,
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        barPanel.Children.Add(wattLabel);
-        barPanel.Children.Add(new ProgressBar
+        var battBar = new ProgressBar
         {
             Minimum = 0,
             Maximum = 100,
-            Value = pctVal,
+            Value = st.BatteryPercent ?? 0,
             Height = 8,
             CornerRadius = new CornerRadius(4),
-        });
-        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.battery.status"), BaseHeroSub(), barPanel, online ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8));
+        };
+        barPanel.Children.Add(wattLabel);
+        barPanel.Children.Add(battBar);
+        bool lastHeroOnline = st.IsAcOnline;
+        var heroCard = Win11Ui.Card(
+            ForkLoc.T("ext.battery.status"),
+            FormatHeroSub(st, cfg),
+            barPanel,
+            st.IsAcOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8);
+        stack.Children.Add(heroCard);
+
+        bool disposed = false;
+        var dq = stack.DispatcherQueue;
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (disposed) return;
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (disposed) return;
+                wattLabel.Text = FormatHeroValue(next.State);
+                battBar.Value = next.State.BatteryPercent ?? 0;
+                heroCard.SetDescription(FormatHeroSub(next.State, next.Config));
+                if (next.State.IsAcOnline != lastHeroOnline)
+                {
+                    lastHeroOnline = next.State.IsAcOnline;
+                    heroCard.SetCustomIcon(FluentIcons.CreateRegularIcon(
+                        lastHeroOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8, 20));
+                }
+            });
+        }
+        ctx.Store.Changed += OnStoreChanged;
 
         var overrides = ctx.UiPrefs.Current.CapabilityOverrides;
         // Charge threshold
@@ -396,6 +427,11 @@ internal static class GeneralAndFeaturesPages
             });
         });
 
-        return stack;
+        var cleanup = new DisposableAction(() =>
+        {
+            disposed = true;
+            ctx.Store.Changed -= OnStoreChanged;
+        });
+        return new SettingsPageView(stack, cleanup);
     }
 }

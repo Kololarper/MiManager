@@ -85,10 +85,10 @@ public sealed class FluentAcrylicController : IDisposable
             }
             else
             {
-                // Native Windows 11 24H2 Action Center Dark Acrylic recipe (rich frosted charcoal)
+                // Native Windows 11 Win+A Quick Settings Dark Acrylic (blur + subtle smoky charcoal tint)
                 _controller.TintColor = Windows.UI.Color.FromArgb(255, 32, 32, 34);
-                _controller.TintOpacity = Math.Clamp(0.72f * _opacityScale, 0.35f, 0.85f);
-                _controller.LuminosityOpacity = Math.Clamp(0.92f * _opacityScale + 0.06f * (1f - _opacityScale), 0.55f, 0.96f);
+                _controller.TintOpacity = Math.Clamp(0.66f * _opacityScale, 0.35f, 0.80f);
+                _controller.LuminosityOpacity = Math.Clamp(0.90f * _opacityScale + 0.05f * (1f - _opacityScale), 0.58f, 0.96f);
                 _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 32, 32, 34);
             }
         }
@@ -104,10 +104,10 @@ public sealed class FluentAcrylicController : IDisposable
             }
             else
             {
-                // Native Windows 11 24H2 Action Center Light Acrylic recipe (crisp frosted alabaster)
-                _controller.TintColor = Windows.UI.Color.FromArgb(255, 246, 246, 249);
-                _controller.TintOpacity = Math.Clamp(0.76f * _opacityScale, 0.40f, 0.88f);
-                _controller.LuminosityOpacity = Math.Clamp(0.90f * _opacityScale + 0.06f * (1f - _opacityScale), 0.55f, 0.96f);
+                // Native Windows 11 Win+A Quick Settings Light Acrylic (blur + subtle frosted alabaster tint)
+                _controller.TintColor = Windows.UI.Color.FromArgb(255, 244, 244, 248);
+                _controller.TintOpacity = Math.Clamp(0.72f * _opacityScale, 0.40f, 0.84f);
+                _controller.LuminosityOpacity = Math.Clamp(0.90f * _opacityScale + 0.05f * (1f - _opacityScale), 0.58f, 0.96f);
                 _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 243, 243, 246);
             }
         }

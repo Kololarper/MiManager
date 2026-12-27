@@ -196,7 +196,7 @@ internal static class AboutPage
             FluentRegularIcon.Heart));
 
         var noticesBtn = new Button { Content = ForkLoc.T("ext.about.thirdparty.open") };
-        noticesBtn.Click += (_, _) => OpenThirdPartyNotices();
+        noticesBtn.Click += async (_, _) => await ShowThirdPartyNoticesAsync(stack);
         stack.Children.Add(Win11Ui.Card(
             ForkLoc.T("ext.about.thirdparty"),
             ForkLoc.T("ext.about.thirdparty.desc"),
@@ -273,15 +273,55 @@ internal static class AboutPage
         return stack;
     }
 
-    private static void OpenThirdPartyNotices()
+    private static async Task ShowThirdPartyNoticesAsync(FrameworkElement host)
     {
         string noticesPath = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.md");
-        if (File.Exists(noticesPath))
+        if (!File.Exists(noticesPath) || host.XamlRoot is null)
         {
-            DesktopLaunchService.OpenTextFile(noticesPath);
+            DesktopLaunchService.OpenUrl("https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE");
             return;
         }
-        DesktopLaunchService.OpenUrl("https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE");
+
+        string text;
+        try { text = await File.ReadAllTextAsync(noticesPath); }
+        catch
+        {
+            DesktopLaunchService.OpenUrl("https://github.com/microsoft/fluentui-system-icons/blob/main/LICENSE");
+            return;
+        }
+
+        var viewer = new ScrollViewer
+        {
+            MaxHeight = 460,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new TextBlock
+            {
+                Text = text,
+                FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                Margin = new Thickness(0, 0, 12, 0),
+            },
+        };
+
+        var dlg = new ContentDialog
+        {
+            XamlRoot = host.XamlRoot,
+            Title = ForkLoc.T("ext.about.thirdparty"),
+            Content = viewer,
+            PrimaryButtonText = "Copy",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            RequestedTheme = host.ActualTheme,
+        };
+
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        {
+            var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(text);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+        }
     }
 
     private static string AppVersion()

@@ -82,6 +82,7 @@ internal sealed class XiControlHost : IDisposable
     public ModifierEdgeSliderController ModifierEdgeSliders => _modifierEdgeSliders;
     public DeviceStateService DeviceState => _deviceState;
     public IDisplayEvents DisplayEvents => _displayEvents;
+    public IPowerEvents PowerEvents => _power;
 
     private XiControlHost(
         ServiceProvider provider,
@@ -173,12 +174,12 @@ internal sealed class XiControlHost : IDisposable
         // TrayIconController runs on WorkerTimer off the UI thread; marshal icon & tooltip writes to UI dispatcher
         _icon.Apply = (mode, light) =>
         {
-            _deviceState.UpdatePerfMode(mode);
+            UpdateObservedPerfMode(mode);
             UiDispatcher.Post(() => Safe(() => { if (!_disposed) _ui.UpdateTrayIcon(mode, light); return true; }, false));
         };
         _icon.Polled = mode =>
         {
-            _deviceState.UpdatePerfMode(mode);
+            UpdateObservedPerfMode(mode);
             string tip = TrayText(mode);
             UiDispatcher.Post(() => Safe(() => { if (!_disposed) _ui.UpdateTrayTooltip(tip); return true; }, false));
         };
@@ -294,6 +295,13 @@ internal sealed class XiControlHost : IDisposable
 
         _controller.EdgeLevelChanged = (kind, level) => UiDispatcher.Post(() => _ui.ShowEdgeLevel(kind, level));
         _controller.LevelChangedElsewhere = (kind, level) => UiDispatcher.Post(() => _ui.HideEdgeLevelElsewhere(kind, level));
+        _modifierEdgeSliders.BrightnessChanged += level =>
+        {
+            if (_cfg.TouchpadEdgeLevelOsd)
+                _controller.EdgeLevelChanged?.Invoke(EdgeLevel.Brightness, level);
+        };
+        _modifierEdgeSliders.VolumeChanged += level =>
+            _controller.EdgeLevelChanged?.Invoke(EdgeLevel.Volume, level);
 
         _deviceState.UpdateAutoStart(_controller.AutoStartEnabled);
     }
@@ -397,7 +405,7 @@ internal sealed class XiControlHost : IDisposable
         if (Safe<PerfMode?>(() => _mifs.GetPerfMode(), null) is PerfMode started)
         {
             _hold.Choose(started);
-            _deviceState.UpdatePerfMode(started);
+            UpdateObservedPerfMode(started);
         }
 
         _events.Start();
@@ -746,7 +754,7 @@ internal sealed class XiControlHost : IDisposable
         {
             if (restore is PerfMode back) RestoreMode(back, mode);
             _shownMode = restore ?? mode;
-            _deviceState.UpdatePerfMode(_shownMode);
+            UpdateObservedPerfMode(_shownMode);
             RefreshTray();
             if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
             return;
@@ -754,7 +762,7 @@ internal sealed class XiControlHost : IDisposable
 
         if (mode == _shownMode) return;
         _shownMode = mode;
-        _deviceState.UpdatePerfMode(mode);
+        UpdateObservedPerfMode(mode);
 
         _cfg.RememberMode(mode);
         _energySaverSync.OnPerfModeChanged(mode);
@@ -789,6 +797,7 @@ internal sealed class XiControlHost : IDisposable
             {
                 _chargeLimit.Rearm();
                 if (_cfg.TravelMode && online) _travel.Rearm();
+                StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
                 LogModeAfterPower(online);
             }
             return;
@@ -806,8 +815,18 @@ internal sealed class XiControlHost : IDisposable
 
         _chargeLimit.Rearm();
         _controller.ReloadModeVisibility();
+        StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
         ShowPowerOsd(online);
         LogModeAfterPower(online);
+    }
+
+    private void UpdateObservedPerfMode(PerfMode? mode)
+    {
+        if (mode is not PerfMode m) return;
+        bool changed = _deviceState.LastKnownPerfMode != m;
+        _deviceState.UpdatePerfMode(m);
+        if (changed && !_disposed)
+            StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
     }
 
     private void LogModeAfterPower(bool online)

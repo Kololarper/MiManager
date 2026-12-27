@@ -113,7 +113,8 @@ internal static class TouchpadAndKeysPages
         {
             if (modCombo.SelectedIndex < 0 || modCombo.SelectedIndex >= modKeys.Length) return;
             string chosen = modKeys[modCombo.SelectedIndex];
-            if (string.Equals(chosen, cfg.TouchpadEdgeSliderModifier, StringComparison.OrdinalIgnoreCase)) return;
+            string liveCurrent = ctx.Store.Current.Config.TouchpadEdgeSliderModifier ?? "none";
+            if (string.Equals(chosen, liveCurrent, StringComparison.OrdinalIgnoreCase)) return;
             _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Modifier: chosen));
         };
 

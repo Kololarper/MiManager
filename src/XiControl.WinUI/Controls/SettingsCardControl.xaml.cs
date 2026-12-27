@@ -90,6 +90,22 @@ public sealed partial class SettingsCardControl : UserControl
         }
     }
 
+    public SettingsCardControl SetDescription(string? description)
+    {
+        bool hasDesc = !string.IsNullOrWhiteSpace(description);
+        if (_onClick is not null)
+        {
+            BtnDescriptionText.Text = hasDesc ? description! : "";
+            BtnDescriptionText.Visibility = hasDesc ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            DescriptionText.Text = hasDesc ? description! : "";
+            DescriptionText.Visibility = hasDesc ? Visibility.Visible : Visibility.Collapsed;
+        }
+        return this;
+    }
+
     public SettingsCardControl SetCustomIcon(UIElement icon)
     {
         if (_onClick is not null)

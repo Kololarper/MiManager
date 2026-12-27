@@ -45,7 +45,7 @@ internal sealed class QuickPanelModuleRenderer
     private readonly Dictionary<string, TileHandles> _tileHandles = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ModePillHandles> _modeHandles = [];
     private readonly List<(int Pct, Button Btn, TextBlock Label)> _carePresetHandles = [];
-    private readonly List<(string Id, Border OverlayBorder, bool IsCompact)> _editTargets = [];
+    private readonly List<(string Id, Border OverlayBorder, FrameworkElement Wrapper, bool IsCompact)> _editTargets = [];
 
     private TextBlock? _perfActiveLabel;
     private Slider? _brightnessSlider;
@@ -284,8 +284,8 @@ internal sealed class QuickPanelModuleRenderer
     public IReadOnlyList<CanvasReorderTarget> GetReorderTargets()
     {
         var list = new List<CanvasReorderTarget>(_editTargets.Count);
-        foreach (var (id, overlay, isCompact) in _editTargets)
-            list.Add(new CanvasReorderTarget(id, overlay, SplitHorizontally: isCompact));
+        foreach (var (id, overlay, wrapper, isCompact) in _editTargets)
+            list.Add(new CanvasReorderTarget(id, overlay, SplitHorizontally: isCompact, VisualElement: wrapper));
         return list;
     }
 
@@ -296,22 +296,12 @@ internal sealed class QuickPanelModuleRenderer
         Brush? drawerNormalBg,
         StackPanel editModulesHost)
     {
-        foreach (var (id, vis, isCompact) in _editTargets)
+        // Real tiles physically slide aside during drag — keep target overlays clean (no blue square)
+        foreach (var (_, vis, _, _) in _editTargets)
         {
-            if (hit.Kind == ReorderHitKind.Target && string.Equals(id, hit.TargetId, StringComparison.OrdinalIgnoreCase))
-            {
-                vis.BorderBrush = _palette.Accent;
-                vis.Background = _palette.AccentFill;
-                vis.BorderThickness = isCompact
-                    ? (hit.InsertAfter ? new Thickness(1, 1, 3, 1) : new Thickness(3, 1, 1, 1))
-                    : (hit.InsertAfter ? new Thickness(1, 1, 1, 3) : new Thickness(1, 3, 1, 1));
-            }
-            else
-            {
-                vis.BorderBrush = _palette.Transparent;
-                vis.BorderThickness = new Thickness(0);
-                vis.Background = _palette.Transparent;
-            }
+            vis.BorderBrush = _palette.Transparent;
+            vis.BorderThickness = new Thickness(0);
+            vis.Background = _palette.Transparent;
         }
 
         if (hit.Kind == ReorderHitKind.RemoveZone)
@@ -487,7 +477,7 @@ internal sealed class QuickPanelModuleRenderer
         };
 
         reorderController.Attach(shield, moduleId, isAdd: false, visualToDim: wrapper);
-        _editTargets.Add((moduleId, overlayBorder, isCompactTile));
+        _editTargets.Add((moduleId, overlayBorder, wrapper, isCompactTile));
         return wrapper;
     }
 
