@@ -47,94 +47,12 @@ internal static class SystemHubPage
 
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.autostart"), Loc.T("settings.autostart.desc"),
             autoStartSwitch, FluentRegularIcon.Power));
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.startmenu"), Loc.T("settings.startmenu.desc"),
+        stack.Children.Add(Win11Ui.Card(Loc.T("settings.startmenu"), ForkLoc.T("ext.sys.startmenu.desc"),
             Win11Ui.Switch(st.IsStartMenuShortcutPresent, on => _ = ctx.Backend.ExecuteAsync(new SetStartMenuShortcutCommand(on))),
             FluentRegularIcon.Apps));
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.updates.check"), Loc.T("settings.updates.check.desc"),
-            Win11Ui.Switch(cfg.CheckUpdatesEnabled, on => ctx.Updates.SetCheckUpdatesEnabled(on)),
-            FluentRegularIcon.ArrowSync));
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.log"), Loc.T("settings.log.desc"),
             Win11Ui.Switch(cfg.DiagnosticLoggingEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetDiagnosticLoggingCommand(on))),
             FluentRegularIcon.DocumentText));
-
-        // Optional hardware & Quick Share modules
-        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.modules")));
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.owl.feature"), Loc.T("settings.owl.feature.desc"),
-            Win11Ui.Switch(cfg.OwlFeatureEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetOwlFeatureCommand(on))),
-            FluentRegularIcon.WeatherMoon));
-
-        var qsResult = QuickShareHelper.Detect();
-        var qsActive = qsResult.ResolveActive(prefs.QuickShareProvider);
-        string qsStatusDesc = qsActive is not null
-            ? (qsActive.Version is not null
-                ? $"{ForkLoc.T(qsActive.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google")} · v{qsActive.Version}"
-                : ForkLoc.T(qsActive.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google"))
-            : ForkLoc.T("ext.qs.notinstalled");
-
-        var qsToggle = Win11Ui.Switch(prefs.QuickShareTileVisible, on =>
-        {
-            ctx.UiPrefs.SetQuickShareTileVisible(on);
-            ctx.Navigator.ReloadQuickPanelLayout();
-        });
-
-        if (qsResult.HasBoth || !qsResult.HasAny)
-        {
-            var qsChildren = new List<UIElement>();
-            if (qsResult.HasBoth)
-            {
-                var provCombo = new ComboBox { MinWidth = 190 };
-                provCombo.Items.Add(ForkLoc.T("ext.qs.google"));
-                provCombo.Items.Add(ForkLoc.T("ext.qs.samsung"));
-                provCombo.SelectedIndex = string.Equals(prefs.QuickShareProvider, "samsung", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-                provCombo.SelectionChanged += (_, _) =>
-                {
-                    ctx.UiPrefs.SetQuickShareProvider(provCombo.SelectedIndex == 1 ? "samsung" : "google");
-                    ctx.Navigator.ReloadQuickPanelLayout();
-                    rebuild();
-                };
-                qsChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.qs.provider"), ForkLoc.T("ext.qs.provider.desc"), provCombo));
-            }
-            if (!qsResult.HasAny)
-            {
-                var dlBtn = new Button { Content = ForkLoc.T("ext.qs.download") };
-                dlBtn.Click += (_, _) => DesktopLaunchService.OpenUrl(QuickShareHelper.OfficialDownloadUrl);
-                qsChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.qp.mod.quickshare.get"), ForkLoc.T("ext.qs.notinstalled"), dlBtn));
-            }
-
-            stack.Children.Add(Win11Ui.ExpanderCard(
-                ForkLoc.T("ext.qp.mod.quickshare"),
-                $"{qsStatusDesc} · {ForkLoc.T("ext.qs.toggle.desc")}",
-                qsToggle,
-                qsChildren,
-                FluentRegularIcon.Share,
-                isExpanded: true));
-        }
-        else
-        {
-            stack.Children.Add(Win11Ui.Card(
-                ForkLoc.T("ext.qp.mod.quickshare"),
-                $"{qsStatusDesc} · {ForkLoc.T("ext.qs.toggle.desc")}",
-                qsToggle,
-                FluentRegularIcon.Share));
-        }
-
-        var tsKeepSwitch = Win11Ui.Switch(cfg.TouchscreenKeepOff,
-            on => _ = ctx.Backend.ExecuteAsync(new SetTouchscreenFeatureCommand(KeepOff: on)),
-            cfg.TouchscreenFeatureEnabled);
-        SettingsExpanderControl? tsExpander = null;
-        tsExpander = Win11Ui.ExpanderCard(
-            Loc.T("settings.touchscreen.feature"),
-            Loc.T("settings.touchscreen.feature.desc"),
-            Win11Ui.Switch(cfg.TouchscreenFeatureEnabled, on =>
-            {
-                tsKeepSwitch.IsEnabled = on;
-                tsExpander?.SetExpanded(on);
-                _ = ctx.Backend.ExecuteAsync(new SetTouchscreenFeatureCommand(Enabled: on));
-            }),
-            [Win11Ui.ChildCard(Loc.T("settings.keepoff"), Loc.T("settings.keepoff.note"), tsKeepSwitch)],
-            FluentRegularIcon.Tablet,
-            isExpanded: cfg.TouchscreenFeatureEnabled);
-        stack.Children.Add(tsExpander);
 
         // Drivers & OEM Services
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.advanced")));
@@ -145,51 +63,49 @@ internal static class SystemHubPage
             () => navigate("drivers"),
             Win11Ui.ValueText(DriversPage.FormatStatusText(ctx.Drivers.Current))));
 
-        // Reset & recovery (Phase 5)
-        stack.Children.Add(Win11Ui.SectionHeader("Reset"));
-        bool resetArmed = false;
-        var resetBtn = new Button { Content = "Reset all settings" };
-        var resetTimer = resetBtn.DispatcherQueue.CreateTimer();
-        resetTimer.Interval = TimeSpan.FromSeconds(5);
-        resetTimer.IsRepeating = false;
-        resetTimer.Tick += (_, _) => { resetArmed = false; resetBtn.Content = "Reset all settings"; };
-        resetBtn.Click += (_, _) =>
+        // Reset & recovery (localized ContentDialog confirmations)
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sys.reset.group")));
+        var resetBtn = new Button { Content = ForkLoc.T("ext.sys.reset.btn") };
+        resetBtn.Click += async (_, _) =>
         {
-            if (!resetArmed)
+            if (stack.XamlRoot is null) return;
+            var dlg = new ContentDialog
             {
-                resetArmed = true;
-                resetBtn.Content = "Confirm reset";
-                resetTimer.Start();
-                return;
-            }
-            resetTimer.Stop();
+                XamlRoot = stack.XamlRoot,
+                Title = ForkLoc.T("ext.sys.reset.confirm.title"),
+                Content = new TextBlock { Text = ForkLoc.T("ext.sys.reset.confirm.body"), TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = ForkLoc.T("ext.sys.reset.btn"),
+                CloseButtonText = ForkLoc.T("ext.sys.cancel"),
+                DefaultButton = ContentDialogButton.Close,
+                RequestedTheme = stack.ActualTheme,
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
             ConfigurationManager.ResetAllSettings(ctx.UiPrefs, includeDeveloperOverrides: true);
             ThemeService.NotifyAppThemeChanged();
             ctx.Navigator.ReloadQuickPanelLayout();
             rebuild();
         };
         stack.Children.Add(Win11Ui.Card(
-            "Reset all settings",
-            "Restores preferences, Quick Settings & Homepage layouts, and Developer overrides to defaults. System recovery data is preserved.",
+            ForkLoc.T("ext.sys.reset.title"),
+            ForkLoc.T("ext.sys.reset.desc"),
             resetBtn,
             FluentRegularIcon.ArrowReset));
 
-        bool factoryArmed = false;
-        var factoryBtn = new Button { Content = "Factory Reset" };
-        var factoryTimer = factoryBtn.DispatcherQueue.CreateTimer();
-        factoryTimer.Interval = TimeSpan.FromSeconds(5);
-        factoryTimer.IsRepeating = false;
-        factoryTimer.Tick += (_, _) => { factoryArmed = false; factoryBtn.Content = "Factory Reset"; };
-        factoryBtn.Click += (_, _) =>
+        var factoryBtn = new Button { Content = ForkLoc.T("ext.sys.factory.btn") };
+        factoryBtn.Click += async (_, _) =>
         {
-            if (!factoryArmed)
+            if (stack.XamlRoot is null) return;
+            var dlg = new ContentDialog
             {
-                factoryArmed = true;
-                factoryBtn.Content = "Confirm Factory Reset";
-                factoryTimer.Start();
-                return;
-            }
-            factoryTimer.Stop();
+                XamlRoot = stack.XamlRoot,
+                Title = ForkLoc.T("ext.sys.factory.confirm.title"),
+                Content = new TextBlock { Text = ForkLoc.T("ext.sys.factory.confirm.body"), TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = ForkLoc.T("ext.sys.factory.btn"),
+                CloseButtonText = ForkLoc.T("ext.sys.cancel"),
+                DefaultButton = ContentDialogButton.Close,
+                RequestedTheme = stack.ActualTheme,
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
             ConfigurationManager.FactoryResetUserData(ctx.UiPrefs);
             ThemeService.NotifyAppThemeChanged();
             ctx.Navigator.ReloadQuickPanelLayout();
@@ -199,8 +115,8 @@ internal static class SystemHubPage
             rebuild();
         };
         stack.Children.Add(Win11Ui.Card(
-            "Factory Reset",
-            "Resets user customisation and clears cached capabilities without reinstalling. Keeps system recovery intact until safely restored.",
+            ForkLoc.T("ext.sys.factory.title"),
+            ForkLoc.T("ext.sys.factory.desc"),
             factoryBtn,
             FluentRegularIcon.Power));
 

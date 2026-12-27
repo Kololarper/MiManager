@@ -15,9 +15,9 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 
 internal static class AboutPage
 {
+    private const string MiManagerRepoUrl = "https://github.com/Kololarper/MiManager";
     private const string UpstreamRepoUrl = "https://github.com/Oksion/XiControl";
     private const string UpstreamLicenseUrl = "https://github.com/Oksion/XiControl/blob/main/LICENSE";
-    private const string UpstreamReleasesUrl = "https://github.com/Oksion/XiControl/releases";
     private static DiscoveredUpdate? _discoveredUpdate;
     private static VerifiedUpdatePackage? _verifiedUpdate;
     private static string? _updateStatusMessage;
@@ -38,7 +38,7 @@ internal static class AboutPage
 
         var checkBtn = new Button
         {
-            Content = _isChecking ? "Checking…" : "Check for updates",
+            Content = ForkLoc.T(_isChecking ? "ext.about.updates.checking" : "ext.about.updates.check"),
             IsEnabled = !_isChecking && !_isDownloading,
         };
         checkBtn.Click += (_, _) =>
@@ -100,13 +100,20 @@ internal static class AboutPage
             versionCard.SetCustomIcon(new Image { Source = new BitmapImage(new Uri(iconPath)), Width = 32, Height = 32 });
         stack.Children.Add(versionCard);
 
+        // Automatic update check toggle moved here from System & drivers
+        stack.Children.Add(Win11Ui.Card(
+            Loc.T("settings.updates.check"),
+            Loc.T("settings.updates.check.desc"),
+            Win11Ui.Switch(ctx.Store.Current.Config.CheckUpdatesEnabled, on => ctx.Updates.SetCheckUpdatesEnabled(on)),
+            FluentRegularIcon.ArrowSync));
+
         // Discovered / Verified update card with Release Notes, Download & Verify, and Update now
         if (_discoveredUpdate is { } rel)
         {
             var progressBar = new ProgressBar { Minimum = 0, Maximum = 1, Value = 0, Width = 140, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
             var actionBtn = new Button
             {
-                Content = _verifiedUpdate is not null ? "Update now" : "Download update",
+                Content = ForkLoc.T(_verifiedUpdate is not null ? "ext.about.updates.install" : "ext.about.updates.download"),
                 VerticalAlignment = VerticalAlignment.Center,
             };
 
@@ -129,7 +136,7 @@ internal static class AboutPage
                 bool allowPre = ctx.UiPrefs.Current.IncludePreReleasesInUpdates;
                 actionBtn.IsEnabled = false;
                 checkBtn.IsEnabled = false;
-                actionBtn.Content = "Downloading…";
+                actionBtn.Content = ForkLoc.T("ext.about.updates.downloading");
                 progressBar.Visibility = Visibility.Visible;
                 var progress = new Progress<double>(p => dq.TryEnqueue(() => progressBar.Value = p));
 
@@ -157,17 +164,25 @@ internal static class AboutPage
                 });
             };
 
-            var rightRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { progressBar, actionBtn },
-            };
-
             string notes = string.IsNullOrWhiteSpace(rel.ReleaseNotes)
                 ? "Release notes are available on GitHub."
                 : rel.ReleaseNotes.Trim();
+
+            var rightRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { progressBar },
+            };
+            if (notes.Length > 260)
+            {
+                var notesBtn = new Button { Content = ForkLoc.T("ext.about.updates.notes") };
+                notesBtn.Click += async (_, _) => await ShowTextDialogAsync(stack, $"Mi Manager {rel.Tag}", notes);
+                rightRow.Children.Add(notesBtn);
+            }
+            rightRow.Children.Add(actionBtn);
+
             stack.Children.Add(Win11Ui.Card(
                 $"Mi Manager {rel.Tag}{(rel.IsPreRelease ? " (Pre-release)" : "")}",
                 notes.Length > 260 ? notes[..260] + "…" : notes,
@@ -223,16 +238,16 @@ internal static class AboutPage
             Grid.SetColumn(b, linkIdx++);
             linksGrid.Children.Add(b);
         }
+        AddLink(ForkLoc.T("ext.about.repo.mimanager"), MiManagerRepoUrl);
         AddLink(Loc.T("settings.about.forum"), "https://4pda.to/forum/index.php?showtopic=1122287");
         AddLink(Loc.T("settings.about.license"), UpstreamLicenseUrl);
-        AddLink(Loc.T("settings.about.updates"), UpstreamReleasesUrl);
         stack.Children.Add(linksGrid);
 
         // Developer Options entry (uses official Fluent Color icon)
         if (navigate is not null)
         {
             var devCard = Win11Ui.NavCard(
-                "Developer Options",
+                ForkLoc.T("ext.nav.developer"),
                 "Advanced capability overrides and diagnostic tools.",
                 glyph: null,
                 onClick: () => navigate("developer"));
@@ -251,10 +266,30 @@ internal static class AboutPage
         if (caps.BiosVersionLine is { } bios) AddKv("settings.about.bios", bios, null, FluentRegularIcon.DeveloperBoard);
         if (caps.SerialMasked is { } masked && caps.SerialFull is { } serial)
         {
+            bool revealed = false;
             var revealBtn = new Button { Content = masked };
+            var copySerialBtn = new Button { Content = ForkLoc.T("ext.about.serial.copy"), Visibility = Visibility.Collapsed };
             ToolTipService.SetToolTip(revealBtn, Loc.T("settings.about.serial.show"));
-            revealBtn.Click += (_, _) => { revealBtn.Content = serial; revealBtn.IsEnabled = false; };
-            stack.Children.Add(Win11Ui.Card(Loc.T("settings.about.serial"), Loc.T("settings.about.serial.show"), revealBtn, FluentRegularIcon.NumberSymbol));
+            revealBtn.Click += (_, _) =>
+            {
+                revealed = !revealed;
+                revealBtn.Content = revealed ? serial : masked;
+                ToolTipService.SetToolTip(revealBtn, revealed ? ForkLoc.T("ext.about.serial.hide") : Loc.T("settings.about.serial.show"));
+                copySerialBtn.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
+            };
+            copySerialBtn.Click += (_, _) =>
+            {
+                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dp.SetText(serial);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            };
+            var serialRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { revealBtn, copySerialBtn },
+            };
+            stack.Children.Add(Win11Ui.Card(Loc.T("settings.about.serial"), Loc.T("settings.about.serial.show"), serialRow, FluentRegularIcon.NumberSymbol));
         }
         AddKv("settings.about.iface", "MiCommonInterface (MIFS)", null, FluentRegularIcon.DeveloperBoard);
 
@@ -265,7 +300,20 @@ internal static class AboutPage
             caps.PrettyConfigFilePath,
             openFolderBtn,
             FluentRegularIcon.Folder));
-        AddKv("settings.about.log", caps.PrettyLogFilePath, null, FluentRegularIcon.DocumentText);
+
+        var openLogBtn = new Button { Content = ForkLoc.T("ext.about.log.open") };
+        openLogBtn.Click += (_, _) =>
+        {
+            if (File.Exists(caps.LogFilePath))
+                DesktopLaunchService.OpenTextFile(caps.LogFilePath);
+            else
+                DesktopLaunchService.OpenFolder(caps.DataDirectoryPath);
+        };
+        stack.Children.Add(Win11Ui.Card(
+            Loc.T("settings.about.log"),
+            caps.PrettyLogFilePath,
+            openLogBtn,
+            FluentRegularIcon.DocumentText));
         if (caps.IsPortableMode) AddKv("settings.about.portable", Loc.T("settings.about.portable.on"));
 
         stack.Children.Add(Win11Ui.Caption(Loc.T("settings.about.note")));
@@ -290,6 +338,12 @@ internal static class AboutPage
             return;
         }
 
+        await ShowTextDialogAsync(host, ForkLoc.T("ext.about.thirdparty"), text);
+    }
+
+    private static async Task ShowTextDialogAsync(FrameworkElement host, string title, string text)
+    {
+        if (host.XamlRoot is null) return;
         var viewer = new ScrollViewer
         {
             MaxHeight = 460,
@@ -308,10 +362,10 @@ internal static class AboutPage
         var dlg = new ContentDialog
         {
             XamlRoot = host.XamlRoot,
-            Title = ForkLoc.T("ext.about.thirdparty"),
+            Title = title,
             Content = viewer,
-            PrimaryButtonText = "Copy",
-            CloseButtonText = "Close",
+            PrimaryButtonText = ForkLoc.T("ext.about.copy"),
+            CloseButtonText = ForkLoc.T("ext.about.close"),
             DefaultButton = ContentDialogButton.Close,
             RequestedTheme = host.ActualTheme,
         };
@@ -326,7 +380,7 @@ internal static class AboutPage
 
     private static string AppVersion()
     {
-        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.9.1"; }
-        catch { return "0.9.1"; }
+        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.10.0"; }
+        catch { return "0.10.0"; }
     }
 }

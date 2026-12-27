@@ -11,8 +11,8 @@ public static class SettingsSearchIndex
 {
     public sealed record SearchEntry(string PageKey, string TitleKey, string CategoryKey, string ExtraKeywords)
     {
-        public string DisplayTitle => Resolve(TitleKey);
-        public string DisplayCategory => Resolve(CategoryKey);
+        public string DisplayTitle => string.IsNullOrEmpty(TitleKey) ? "" : Resolve(TitleKey);
+        public string DisplayCategory => string.IsNullOrEmpty(CategoryKey) ? "" : Resolve(CategoryKey);
         public string DisplayLabel => DisplayTitle;
 
         public override string ToString() => DisplayTitle;
@@ -39,6 +39,7 @@ public static class SettingsSearchIndex
         new("perf", "settings.perf.winpower.sync", "settings.tab.perf", "windows power mode sync slider"),
         new("perf", "ext.perf.energysaver", "settings.tab.perf", "energy saver battery saver eco bidirectional sync"),
         new("perf", "settings.temp.sensor", "settings.tab.perf", "temperature thermal dptf sensor hottest"),
+        new("perf", "settings.owl.feature", "settings.tab.perf", "owl keep awake sleep prevent"),
 
         // Display & Refresh Rate
         new("display", "settings.bright.cap", "settings.tab.display", "brightness cap limit max nits ac battery"),
@@ -46,11 +47,12 @@ public static class SettingsSearchIndex
         new("display", "settings.profile.brightness", "settings.tab.display", "remember brightness ac battery"),
         new("display", "settings.refresh.feature", "settings.tab.display", "refresh rate hz 60 90 120"),
         new("display", "settings.hz.auto", "settings.tab.display", "auto refresh rate ac battery switch cycle"),
+        new("display", "settings.touchscreen.feature", "settings.tab.display", "touchscreen enable disable keep off"),
 
         // Touchpad
         new("touchpad", "settings.touchpad.feature", "settings.tab.touchpad", "touchpad enable disable keep off"),
         new("touchpad", "settings.touchpad.deadzone", "settings.tab.touchpad", "dead zone bottom palm rejection mm"),
-        new("touchpad", "settings.touchpad.edges", "settings.tab.touchpad", "edge sliders brightness volume swap speed haptics"),
+        new("touchpad", "settings.touchpad.edges", "settings.tab.touchpad", "edge sliders brightness volume swap speed haptics activation key modifier ctrl shift alt"),
         new("touchpad", "settings.touchpad.haptics", "settings.tab.touchpad", "vibration force pressure sensitivity"),
         new("touchpad", "settings.touchpad.heavy.action", "settings.tab.touchpad", "heavy press hard press force click action"),
         new("touchpad", "ext.tp.pinch", "settings.tab.touchpad", "five finger pinch gesture screenshot capture"),
@@ -65,27 +67,29 @@ public static class SettingsSearchIndex
         // Personalization
         new("personalization", "settings.language", "ext.nav.personalization", "language english spanish french russian chinese"),
         new("personalization", "ext.settings.apptheme", "ext.nav.personalization", "theme dark light system mica window"),
-        new("personalization", "settings.flyout.theme", "ext.nav.personalization", "flyout theme quick settings osd acrylic"),
+        new("personalization", "ext.pers.flyouttheme", "ext.nav.personalization", "flyout theme quick settings osd acrylic"),
         new("personalization", "settings.traymetric", "ext.nav.personalization", "tray metric power cpu gpu npu ram temp icon"),
         new("personalization", "ext.qp.edit", "ext.nav.personalization", "quick settings layout customize modules reorder"),
+        new("personalization", "ext.qp.mod.quickshare", "ext.nav.personalization", "quick share nearby share google samsung file transfer"),
 
         // Notifications & OSD
         new("osd", "settings.osd.position", "settings.tab.osd", "osd position bottom top center corner"),
-        new("osd", "settings.osd.duration", "settings.tab.osd", "osd duration timeout fade seconds"),
+        new("osd", "ext.osd.duration", "settings.tab.osd", "osd duration timeout fade seconds"),
         new("osd", "settings.osd.transparency", "settings.tab.osd", "osd transparency acrylic opacity"),
-        new("osd", "settings.osd.locks", "settings.tab.osd", "caps lock num lock fn lock win key"),
+        new("osd", "ext.osd.locks", "settings.tab.osd", "caps lock num lock fn lock win key"),
 
         // System & Drivers
         new("system", "settings.autostart", "ext.nav.system", "autostart boot startup task scheduler"),
         new("system", "settings.startmenu", "ext.nav.system", "start menu shortcut"),
-        new("system", "settings.updates.check", "ext.nav.system", "automatic update check github"),
         new("system", "settings.log", "ext.nav.system", "diagnostic logging debug log.txt"),
-        new("system", "settings.owl.feature", "ext.nav.system", "owl keep awake sleep prevent"),
-        new("system", "settings.touchscreen.feature", "ext.nav.system", "touchscreen enable disable keep off"),
-        new("system", "ext.qp.mod.quickshare", "ext.nav.system", "quick share nearby share google samsung file transfer"),
+        new("system", "ext.sys.reset.title", "ext.nav.system", "reset defaults clear settings"),
+        new("system", "ext.sys.factory.title", "ext.nav.system", "factory reset wipe reinstall restore"),
         new("drivers", "settings.tab.drivers", "ext.nav.system", "drivers bios firmware oem services xiaomi"),
 
-        // About
+        // Developer Options & About
+        new("developer", "ext.nav.developer", "ext.nav.developer", "developer console overrides debug simulation logs pre-release"),
+        new("about", "settings.updates.check", "settings.tab.about", "automatic update check github release"),
+        new("about", "ext.about.thirdparty", "settings.tab.about", "third party licenses notices mit fluent icons gpl"),
         new("about", "settings.tab.about", "settings.tab.about", "about mi manager version model bios serial license folder github oksion xicontrol"),
     ];
 

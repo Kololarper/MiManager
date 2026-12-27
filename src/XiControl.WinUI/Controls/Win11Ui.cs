@@ -35,18 +35,101 @@ public static class Win11Ui
         Margin = new Thickness(2, 20, 0, 6),
     };
 
+    public const double ComboStandardWidth = 180.0;
+    public const double ComboWideWidth = 240.0;
+
     /// <summary>
     /// Subtle Windows 11 contextual caption below cards (used for informational notes without noisy blue InfoBar walls).
-    /// Relies on inherited theme foreground + opacity so Dark/Light switching always stays live.
+    /// Uses calibrated <c>TextFillColorSecondaryBrush</c> so Dark/Light switching always matches native Settings.
     /// </summary>
-    public static TextBlock Caption(string text) => new()
+    public static TextBlock Caption(string text)
     {
-        Text = text,
-        FontSize = 12,
-        Opacity = 0.70,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(4, 3, 4, 8),
-    };
+        var tb = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(4, 3, 4, 8),
+        };
+        if (TryGetThemeBrush("TextFillColorSecondaryBrush") is Brush secondary)
+            tb.Foreground = secondary;
+        else
+            tb.Opacity = 0.72;
+        tb.ActualThemeChanged += (_, _) =>
+        {
+            if (TryGetThemeBrush("TextFillColorSecondaryBrush") is Brush next)
+                tb.Foreground = next;
+        };
+        return tb;
+    }
+
+    public static Brush? TryGetThemeBrush(string key) =>
+        Application.Current?.Resources.TryGetValue(key, out var val) == true && val is Brush b ? b : null;
+
+    /// <summary>
+    /// Ensures any <see cref="ToggleSwitch"/> placed in a Settings card or expander displays its
+    /// localized On/Off text on the LEFT of the pill so the pill stays locked flush to the right edge.
+    /// Also handles <see cref="WithCapabilityIndicator"/> wrappers seamlessly.
+    /// </summary>
+    public static UIElement? NormalizeRightControl(UIElement? control)
+    {
+        if (control is ToggleSwitch directTs)
+        {
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            };
+            row.Children.Add(CreateSwitchStateLabel(directTs));
+            row.Children.Add(directTs);
+            return row;
+        }
+
+        if (control is StackPanel sp)
+        {
+            for (int i = 0; i < sp.Children.Count; i++)
+            {
+                if (sp.Children[i] is ToggleSwitch innerTs && sp.Tag is not "SwitchLabeled")
+                {
+                    sp.Tag = "SwitchLabeled";
+                    sp.HorizontalAlignment = HorizontalAlignment.Right;
+                    sp.Children.Insert(i, CreateSwitchStateLabel(innerTs));
+                    break;
+                }
+            }
+        }
+
+        return control;
+    }
+
+    private static TextBlock CreateSwitchStateLabel(ToggleSwitch ts)
+    {
+        var label = new TextBlock
+        {
+            Text = Loc.T(ts.IsOn ? "osd.on" : "osd.off"),
+            FontSize = 13,
+            TextAlignment = TextAlignment.Right,
+            MinWidth = 28,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = ts.IsEnabled ? 1.0 : 0.45,
+        };
+
+        void SyncLabel()
+        {
+            label.Text = Loc.T(ts.IsOn ? "osd.on" : "osd.off");
+            label.Opacity = ts.IsEnabled ? 1.0 : 0.45;
+            if (TryGetThemeBrush(ts.IsOn ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush") is Brush b)
+                label.Foreground = b;
+        }
+
+        SyncLabel();
+        ts.Toggled += (_, _) => SyncLabel();
+        ts.IsEnabledChanged += (_, _) => SyncLabel();
+        label.ActualThemeChanged += (_, _) => SyncLabel();
+        return label;
+    }
 
     /// <summary>
     /// Inline status/warning/error callout bar reserved strictly for actionable warnings, errors, or success states.
@@ -205,9 +288,13 @@ public static class Win11Ui
     {
         var ts = new ToggleSwitch
         {
-            OnContent = Loc.T("osd.on"),
-            OffContent = Loc.T("osd.off"),
-            MinWidth = 0,
+            OnContent = "",
+            OffContent = "",
+            MinWidth = 40,
+            Width = 40,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
             IsOn = isOn,
             IsEnabled = isEnabled,
         };

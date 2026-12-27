@@ -1,24 +1,28 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
+using Windows.System;
 using XiControl.Contracts;
 using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.WinUI.Controls.Reorder;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
+using XiControl.WinUI.Views.QuickPanel.SubPages;
 
 namespace XiControl.WinUI.Views.QuickPanel;
 
 /// <summary>
 /// Modular Windows 11 Quick Settings flyout shell:
-/// - Refined frosted <see cref="FluentAcrylicController"/> backdrop
-/// - Unified full-<c>HWND</c> taskbar slide-up &amp; slide-down (<see cref="HwndSlideAnimator"/>)
-/// - Bottom-anchored dual-layer normal ↔ edit mode height morphing
-/// - Delegates palette, state/telemetry, module rendering, and drag-and-drop to focused collaborators.
+/// - Exact WinUI 3 transient acrylic (<see cref="FluentAcrylicController"/>)
+/// - Unified full-<c>HWND</c> taskbar slide-up/down (<see cref="HwndSlideAnimator"/>)
+/// - Dual-layer normal ↔ edit mode morphing + GPU-composited horizontal inline sub-pages
+/// - Long-press direct drag reorder in normal mode + instant drag-and-drop &amp; drawer in edit mode
+/// - Keyboard grid navigation and <c>Ctrl+Arrow</c> reordering.
 /// </summary>
 public sealed partial class QuickPanelWindow : Window
 {
@@ -32,15 +36,17 @@ public sealed partial class QuickPanelWindow : Window
     private readonly QuickPanelPalette _palette = new();
     private readonly QuickPanelViewModel _vm;
     private readonly QuickPanelModuleRenderer _renderer;
-    private readonly CanvasReorderController _reorder;
+    private readonly QuickPanelSubPages _subPages;
+    private readonly CanvasReorderController _editReorder;
+    private readonly CanvasReorderController _normalReorder;
 
     private volatile bool _isOpen;
     private bool _isClosing;
     private volatile bool _editMode;
+    private string? _activeSubPageId;
     private volatile bool _allowClose;
     private int _animSeq;
-    private int _editTransitionSeq;
-    private Storyboard? _editStoryboard;
+    private int _layerSeq;
 
     private string? _builtLayoutKey;
     private double _activeScale = 1.0;
@@ -62,6 +68,7 @@ public sealed partial class QuickPanelWindow : Window
 
     public bool IsFlyoutVisible => _isOpen;
     private double ActiveWidthDip => NormalWidthDip;
+    private bool IsAnyDragging => _editReorder.IsDragging || _normalReorder.IsDragging;
 
     public QuickPanelWindow(
         IHardwareBackend backend,
@@ -71,43 +78,33 @@ public sealed partial class QuickPanelWindow : Window
     {
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         InitializeComponent();
+        QuickPanelShellHelper.AttachBoundsClip(ContentViewport, NormalScroller, EditScroller, SubPageScroller);
+        RootLayer.PointerPressed += (_, e) => { if (_activeSubPageId is not null && e.GetCurrentPoint(RootLayer).Properties.IsXButton1Pressed) { CloseSubPage(); e.Handled = true; } };
 
         _appWindow = WindowInterop.GetAppWindow(this);
         WindowInterop.MakeBorderlessFlyout(this);
         _animator = new HwndSlideAnimator(this, RootBorder, SyncRootBorderBoundsPx);
 
         _vm = new QuickPanelViewModel(backend, store, uiPrefs, DispatcherQueue);
-        _reorder = new CanvasReorderController
-        {
-            OverlayCanvas = DragOverlayCanvas,
-            TargetPaddingDip = 4.0,
-            IsDragAllowed = () => _editMode,
-            BuildGhost = id => _renderer!.CreateDragGhost(id),
-            GetTargets = () => _renderer!.GetReorderTargets(),
-            GetTargetsContainer = () => EditModulesHost,
-            GetRemoveZone = () => (!_editMode || EditLayerRoot.Visibility != Visibility.Visible) ? null : AvailableTrayBorder,
-            GetTailZone = () => EditModulesHost,
-            ApplyHoverVisuals = hit => _renderer!.ApplyDragHoverVisuals(
-                hit, AvailableTrayBorder, _drawerNormalBorder, _drawerNormalBg, EditModulesHost),
-            CommitDrop = OnReorderDropCommitted,
-        };
+
+        _editReorder = CreateReorderController(isNormalMode: false);
+        _normalReorder = CreateReorderController(isNormalMode: true);
+
         _renderer = new QuickPanelModuleRenderer(
-            _palette,
-            _vm,
+            _palette, _vm,
             isEditMode: () => _editMode,
-            isDragging: () => _reorder.IsDragging,
+            isDragging: () => IsAnyDragging,
+            shouldSuppressTileClick: () => _normalReorder.WasRecentDrag(280),
             hideFlyoutForExternalLaunch: HideFlyout,
-            onNormalLayoutToggleChanged: () =>
-            {
-                BuildNormalLayerUi();
-                SyncSizeAndRestPlacement(smoothMorph: true);
-            },
-            onEditLayoutMutated: () =>
-            {
-                _normalLayerDirty = true;
-                BuildEditLayerUi();
-                SyncSizeAndRestPlacement(smoothMorph: true);
-            });
+            onOpenMonitor: () => { HideFlyout(); _navigator.ToggleMonitor(); },
+            onOpenSubPage: OpenSubPage,
+            onNormalLayoutToggleChanged: () => { BuildNormalLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true); },
+            onEditLayoutMutated: () => { _normalLayerDirty = true; BuildEditLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true); });
+
+        _subPages = new QuickPanelSubPages(
+            _palette, _vm, DispatcherQueue,
+            openSettingsRoute: route => { HideFlyout(); _navigator.OpenSettings(route); },
+            hideAndLaunchQuickShare: () => { HideFlyout(); _vm.LaunchQuickShareOrDownload(); });
 
         _palette.EnsureUpdated(store.Current.Config.FlyoutTheme, force: true);
         _acrylic = new FluentAcrylicController(this, _palette.IsDark);
@@ -138,17 +135,16 @@ public sealed partial class QuickPanelWindow : Window
 
     public void ShowFlyout()
     {
-        _editStoryboard?.Stop();
-        _editStoryboard = null;
-        ++_editTransitionSeq;
-        _reorder.Cancel();
+        ++_layerSeq;
+        _editReorder.Cancel();
+        _normalReorder.Cancel();
         _editMode = false;
-        NormalScroller.Visibility = Visibility.Visible;
-        NormalScroller.Opacity = 1;
-        NormalScroller.IsHitTestVisible = true;
-        EditLayerRoot.Visibility = Visibility.Collapsed;
-        EditLayerRoot.Opacity = 0;
-        EditLayerRoot.IsHitTestVisible = false;
+        _activeSubPageId = null;
+
+        QuickPanelShellHelper.ResetLayerInstant(NormalScroller, visible: true);
+        QuickPanelShellHelper.ResetLayerInstant(SubPageLayerRoot, visible: false);
+        QuickPanelShellHelper.ResetLayerInstant(EditLayerRoot, visible: false);
+
         ApplyTheme();
         UpdateEditButtonVisual();
         if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty)
@@ -190,14 +186,15 @@ public sealed partial class QuickPanelWindow : Window
 
         _animator.SlideY(
             x, hiddenY, restY, wPx, hPx,
-            durationMs: wasClosing ? 190 : 225,
+            durationMs: wasClosing ? QuickPanelMotion.CloseDurationMs : QuickPanelMotion.OpenDurationMs,
             easeOut: true,
             continueFromCurrent: wasClosing,
             behindTaskbar: true,
             hMon: hMon,
             onCompleted: () =>
             {
-                if (seq != _animSeq || !_isOpen || _editMode || !_pendingLayoutRebuild) return;
+                if (seq != _animSeq || !_isOpen || _editMode || _activeSubPageId is not null || !_pendingLayoutRebuild)
+                    return;
                 _pendingLayoutRebuild = false;
                 BuildNormalLayerUi();
                 SyncSizeAndRestPlacement(smoothMorph: true);
@@ -211,13 +208,14 @@ public sealed partial class QuickPanelWindow : Window
         if (!_isOpen) return;
         _isOpen = false;
         _editMode = false;
+        _activeSubPageId = null;
         _vm.SetSurfaceState(isOpen: false, editMode: false);
         _isClosing = true;
         _pendingLayoutRebuild = false;
-        _editStoryboard?.Stop();
-        _editStoryboard = null;
-        ++_editTransitionSeq;
-        _reorder.Cancel();
+        ++_layerSeq;
+        _editReorder.Cancel();
+        _normalReorder.Cancel();
+        _renderer.InvalidateEditPendingAnimations();
         int seq = ++_animSeq;
         int wPx = _animator.CurrentWidthPx > 0 ? _animator.CurrentWidthPx : _lastWidthPx;
         int hPx = _animator.CurrentHeightPx > 0 ? _animator.CurrentHeightPx : _lastHeightPx;
@@ -225,7 +223,7 @@ public sealed partial class QuickPanelWindow : Window
         _animator.SlideY(
             _lastX, _animator.CurrentY, _lastExitY,
             wPx, hPx,
-            durationMs: 170,
+            durationMs: QuickPanelMotion.CloseDurationMs,
             easeOut: false,
             continueFromCurrent: true,
             behindTaskbar: true,
@@ -251,6 +249,11 @@ public sealed partial class QuickPanelWindow : Window
             _normalLayerDirty = true;
             if (_editMode)
                 BuildEditLayerUi();
+            else if (_activeSubPageId is { } subId)
+            {
+                SubPageTitle.Foreground = _palette.PrimaryText;
+                _subPages.Build(subId, SubPageHost);
+            }
             else
                 BuildNormalLayerUi();
         }
@@ -259,7 +262,12 @@ public sealed partial class QuickPanelWindow : Window
     public void RefreshUi()
     {
         if (!_isOpen || _editMode) return;
-        if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty)
+        if (_activeSubPageId is not null)
+        {
+            _subPages.UpdateInPlace();
+            UpdateFooterStatus();
+        }
+        else if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty)
         {
             UpdateControlsInPlace();
         }
@@ -277,6 +285,8 @@ public sealed partial class QuickPanelWindow : Window
         _normalLayerDirty = true;
         if (_editMode)
             BuildEditLayerUi();
+        else if (_activeSubPageId is not null)
+            _subPages.UpdateInPlace();
         else
             BuildNormalLayerUi();
         SyncSizeAndRestPlacement(smoothMorph: false);
@@ -287,9 +297,12 @@ public sealed partial class QuickPanelWindow : Window
         _allowClose = true;
         _isOpen = false;
         _editMode = false;
+        _activeSubPageId = null;
         _vm.StateChanged -= OnViewModelStateChanged;
         _vm.LiveStatsUpdated -= OnLiveStatsUpdated;
-        _reorder.Cancel();
+        _editReorder.Cancel();
+        _normalReorder.Cancel();
+        _renderer.InvalidateEditPendingAnimations();
         _vm.Dispose();
         _animator.Dispose();
         _acrylic.Dispose();
@@ -307,52 +320,89 @@ public sealed partial class QuickPanelWindow : Window
         AvailableTrayBorder.Background = _palette.CreateAvailableTrayBackground();
         _drawerNormalBorder = AvailableTrayBorder.BorderBrush;
         _drawerNormalBg = AvailableTrayBorder.Background;
-        EditHeaderBorder.BorderBrush = div;
-        EditHeaderTitle.Foreground = _palette.PrimaryText;
+        SubPageHeaderBorder.BorderBrush = div;
+        SubPageTitle.Foreground = _palette.PrimaryText;
+        SubPageBackIcon.Foreground = _palette.PrimaryText;
+        _palette.ApplySubtleButtonStates(SubPageBackButton);
+
         FooterBar.Background = _palette.CreateFooterBackground();
         FooterBar.BorderBrush = div;
 
         BatteryGlyph.Foreground = _palette.PrimaryText;
         BatteryStatusText.Foreground = _palette.PrimaryText;
+        ResetModulesIcon.Foreground = _palette.PrimaryText;
         MonitorIcon.Foreground = _palette.PrimaryText;
         SettingsIcon.Foreground = _palette.PrimaryText;
+        _palette.ApplySubtleButtonStates(BatteryFooterButton);
+        _palette.ApplySubtleButtonStates(ResetModulesButton);
+        _palette.ApplySubtleButtonStates(MonitorButton);
+        _palette.ApplySubtleButtonStates(SettingsButton);
         UpdateEditButtonVisual();
     }
 
     private void OnViewModelStateChanged()
     {
         if (_allowClose || !_isOpen || _editMode) return;
-        if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty)
+        if (_activeSubPageId is not null)
         {
-            UpdateControlsInPlace();
+            _subPages.UpdateInPlace();
+            UpdateFooterStatus();
+            return;
         }
-        else if (_animator.IsAnimating)
-        {
-            _pendingLayoutRebuild = true;
-            UpdateControlsInPlace();
-        }
-        else
-        {
-            BuildNormalLayerUi();
-            SyncSizeAndRestPlacement(smoothMorph: false);
-        }
+        if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty) { UpdateControlsInPlace(); }
+        else if (_animator.IsAnimating || _normalReorder.IsDragging) { _pendingLayoutRebuild = true; UpdateControlsInPlace(); }
+        else { BuildNormalLayerUi(); SyncSizeAndRestPlacement(smoothMorph: false); }
     }
 
     private void OnLiveStatsUpdated()
     {
-        if (_allowClose || !_isOpen || _editMode) return;
+        if (_allowClose || !_isOpen || _editMode || _activeSubPageId is not null) return;
         _renderer.UpdateLiveStatsInPlace();
     }
 
-    private void OnReorderDropCommitted(string srcId, bool isAdd, ReorderHitDecision hit)
+    private CanvasReorderController CreateReorderController(bool isNormalMode) => new()
     {
-        if (!_editMode) return;
-        if (_vm.TryCommitReorderDrop(srcId, isAdd, hit))
-        {
-            _normalLayerDirty = true;
-            BuildEditLayerUi();
-            SyncSizeAndRestPlacement(smoothMorph: true);
-        }
+        OverlayCanvas = DragOverlayCanvas,
+        TargetPaddingDip = 4.0,
+        ColGapDip = 10.0,
+        RowGapDip = 12.0,
+        SectionGapDip = 12.0,
+        LongPressDelayMs = isNormalMode ? QuickPanelMotion.LongPressDragMs : 0,
+        IsDragAllowed = isNormalMode ? () => !_editMode && _activeSubPageId is null : () => _editMode,
+        BuildGhost = id => _renderer!.CreateDragGhost(id),
+        GetTargets = isNormalMode ? () => _renderer!.GetNormalReorderTargets() : () => _renderer!.GetEditReorderTargets(),
+        GetTargetsContainer = isNormalMode ? () => NormalModulesHost : () => EditModulesHost,
+        GetViewportClipElement = isNormalMode ? () => NormalScroller : () => EditScroller,
+        GetRemoveZone = isNormalMode
+            ? () => null
+            : () => (!_editMode || EditLayerRoot.Visibility != Visibility.Visible) ? null : AvailableTrayBorder,
+        GetTailZone = isNormalMode ? () => NormalModulesHost : () => EditModulesHost,
+        GetAddItemSize = id => _renderer!.GetModuleSimulatedSize(id),
+        ApplyHoverVisuals = isNormalMode
+            ? _ => { }
+            : hit => _renderer!.ApplyDragHoverVisuals(hit, AvailableTrayBorder, _drawerNormalBorder, _drawerNormalBg, TailDropIndicator),
+        OnDragEnded = isNormalMode ? FlushPendingNormalRebuildIfIdle : null,
+        CommitDrop = isNormalMode ? OnNormalReorderDropCommitted : OnEditReorderDropCommitted,
+    };
+
+    private void FlushPendingNormalRebuildIfIdle()
+    {
+        if (!_isOpen || _editMode || _activeSubPageId is not null || !_pendingLayoutRebuild || _normalReorder.IsDragging) return;
+        _pendingLayoutRebuild = false;
+        BuildNormalLayerUi();
+        SyncSizeAndRestPlacement(smoothMorph: true);
+    }
+
+    private void OnEditReorderDropCommitted(string srcId, bool isAdd, ReorderHitDecision hit)
+    {
+        if (!_editMode || !_vm.TryCommitReorderDrop(srcId, isAdd, hit)) return;
+        _normalLayerDirty = true; BuildEditLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true);
+    }
+
+    private void OnNormalReorderDropCommitted(string srcId, bool isAdd, ReorderHitDecision hit)
+    {
+        if (_editMode || isAdd || hit.Kind is not (ReorderHitKind.Target or ReorderHitKind.TailZone)) return;
+        if (_vm.TryCommitReorderDrop(srcId, isAdd: false, hit)) { BuildNormalLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true); }
     }
 
     private void SyncRootBorderBoundsPx(int widthPx, int heightPx)
@@ -361,11 +411,8 @@ public sealed partial class QuickPanelWindow : Window
         if (heightPx <= 0 || _allowClose) return;
         double scale = _activeScale > 0 ? _activeScale : WindowInterop.GetDpiScale(this);
         double bDip = DisplayGeometry.BorderThicknessDipForScale(scale);
-        if (Math.Abs(bDip - _appliedBorderDip) > 0.0001)
-        {
-            _appliedBorderDip = bDip;
-            RootBorder.BorderThickness = new Thickness(bDip);
-        }
+        if (Math.Abs(bDip - _appliedBorderDip) > 0.0001) { _appliedBorderDip = bDip; RootBorder.BorderThickness = new Thickness(bDip); }
+        RootBorder.Height = heightPx / (scale > 0 ? scale : 1.0);
         RootLayer.UpdateLayout();
     }
 
@@ -383,22 +430,30 @@ public sealed partial class QuickPanelWindow : Window
             EditModulesIcon.Glyph = "\uE70F";
             EditModulesIcon.Foreground = _palette.PrimaryText;
             EditModulesButton.Background = _palette.Transparent;
-            EditModulesButton.Resources["ButtonBackgroundPointerOver"] = _palette.PillHoverBg;
-            EditModulesButton.Resources["ButtonBackgroundPressed"] = _palette.PillPressedBg;
-            EditModulesButton.Resources["ButtonForegroundPointerOver"] = _palette.PrimaryText;
-            EditModulesButton.Resources["ButtonForegroundPressed"] = _palette.PrimaryText;
+            _palette.ApplySubtleButtonStates(EditModulesButton);
         }
-        ToolTipService.SetToolTip(EditModulesButton, ForkLoc.T(_editMode ? "ext.qp.edit.done" : "ext.qp.edit"));
+        string tip = ForkLoc.T(_editMode ? "ext.qp.edit.done" : "ext.qp.edit");
+        ToolTipService.SetToolTip(EditModulesButton, tip);
+        AutomationProperties.SetName(EditModulesButton, tip);
+        ResetModulesButton.Visibility = _editMode ? Visibility.Visible : Visibility.Collapsed;
+        string resetTip = ForkLoc.T("ext.qp.edit.reset");
+        ToolTipService.SetToolTip(ResetModulesButton, resetTip);
+        AutomationProperties.SetName(ResetModulesButton, resetTip);
     }
 
     private void BuildNormalLayerUi()
     {
         _palette.EnsureUpdated(_vm.Snapshot.Config.FlyoutTheme);
-        ToolTipService.SetToolTip(MonitorButton, Loc.T("menu.monitor"));
-        ToolTipService.SetToolTip(SettingsButton, Loc.T("menu.settings"));
+        string monTip = Loc.T("menu.monitor");
+        string setTip = Loc.T("menu.settings");
+        ToolTipService.SetToolTip(MonitorButton, monTip);
+        AutomationProperties.SetName(MonitorButton, monTip);
+        ToolTipService.SetToolTip(SettingsButton, setTip);
+        AutomationProperties.SetName(SettingsButton, setTip);
         UpdateEditButtonVisual();
 
-        _renderer.BuildNormalLayer(NormalModulesHost);
+        _normalReorder.Cancel();
+        _renderer.BuildNormalLayer(NormalModulesHost, _normalReorder);
         _builtLayoutKey = _vm.ComputeLayoutKey(_palette.IsDark);
         _normalLayerDirty = false;
         UpdateFooterStatus();
@@ -409,23 +464,15 @@ public sealed partial class QuickPanelWindow : Window
         _palette.EnsureUpdated(_vm.Snapshot.Config.FlyoutTheme);
         UpdateEditButtonVisual();
 
-        EditHeaderTitle.Text = ForkLoc.T("ext.qp.edit");
-        EditHeaderTitle.Foreground = _palette.PrimaryText;
-        ResetModulesButton.Content = ForkLoc.T("ext.qp.edit.reset");
-        DoneEditButton.Content = ForkLoc.T("ext.qp.edit.done");
-        DoneEditButton.Background = _palette.Accent;
-        DoneEditButton.Foreground = _palette.AccentForeground;
-        _palette.ApplyPillButtonStates(DoneEditButton, active: true, isEnabled: true);
-
-        _reorder.Cancel();
-        _renderer.BuildEditLayer(EditModulesHost, DrawerHost, _reorder);
+        _editReorder.Cancel();
+        _renderer.BuildEditLayer(EditModulesHost, DrawerHost, _editReorder);
         UpdateFooterStatus();
     }
 
     private void UpdateControlsInPlace()
     {
         _palette.EnsureUpdated(_vm.Snapshot.Config.FlyoutTheme);
-        ToolTipService.SetToolTip(EditModulesButton, ForkLoc.T(_editMode ? "ext.qp.edit.done" : "ext.qp.edit"));
+        UpdateEditButtonVisual();
         ToolTipService.SetToolTip(MonitorButton, Loc.T("menu.monitor"));
         ToolTipService.SetToolTip(SettingsButton, Loc.T("menu.settings"));
         _renderer.UpdateControlsInPlace();
@@ -437,6 +484,47 @@ public sealed partial class QuickPanelWindow : Window
         var (glyph, text) = QuickPanelModuleRenderer.FormatFooterStatus(_vm.Snapshot.State);
         BatteryGlyph.Glyph = glyph;
         BatteryStatusText.Text = text;
+        string tip = $"{ForkLoc.T("ext.battery.status")}: {text}";
+        ToolTipService.SetToolTip(BatteryFooterButton, tip);
+        AutomationProperties.SetName(BatteryFooterButton, tip);
+    }
+
+    private void OpenSubPage(string subPageId)
+    {
+        if (_editMode || _activeSubPageId == subPageId) return;
+        _normalReorder.Cancel();
+        _activeSubPageId = subPageId;
+        int seq = ++_layerSeq;
+
+        SubPageTitle.Text = _subPages.GetTitle(subPageId);
+        SubPageTitle.Foreground = _palette.PrimaryText;
+        string backTip = ForkLoc.T("ext.nav.back");
+        ToolTipService.SetToolTip(SubPageBackButton, backTip);
+        AutomationProperties.SetName(SubPageBackButton, backTip);
+        _subPages.Build(subPageId, SubPageHost);
+
+        SubPageScroller.ChangeView(null, 0, null, disableAnimation: true);
+        // Keep HWND height identical to Normal view so FooterBar never shifts on sub-page transitions.
+        QuickPanelShellHelper.CrossSlideLayers(
+            NormalScroller, SubPageLayerRoot, QuickPanelMotion.SubPageSlideDip, QuickPanelMotion.SubPageDurationMs,
+            isStillCurrent: () => seq == _layerSeq && _activeSubPageId == subPageId,
+            onIncomingReady: () => SubPageBackButton.Focus(FocusState.Programmatic));
+    }
+
+    private void CloseSubPage()
+    {
+        if (_activeSubPageId is null) return;
+        _activeSubPageId = null;
+        int seq = ++_layerSeq;
+
+        if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark))
+            BuildNormalLayerUi();
+        else
+            UpdateControlsInPlace();
+
+        QuickPanelShellHelper.CrossSlideLayers(
+            SubPageLayerRoot, NormalScroller, -QuickPanelMotion.SubPageSlideDip, QuickPanelMotion.SubPageDurationMs,
+            isStillCurrent: () => seq == _layerSeq && _activeSubPageId is null && !_editMode);
     }
 
     private void SyncSizeAndRestPlacement(bool smoothMorph)
@@ -485,198 +573,93 @@ public sealed partial class QuickPanelWindow : Window
         if (_anchorIsTop)
         {
             int topY = hasLive ? curY : (bounds.WorkArea.Top + marginPx);
-            int maxTopHPx = Math.Max(120, bounds.WorkArea.Bottom - topY - marginPx);
-            int targetHPx = Math.Clamp(rawHPx, 120, maxTopHPx);
-
-            _lastX = x;
-            _lastExitY = bounds.Monitor.Top - targetHPx + 1;
-            _lastWidthPx = wPx;
-            _lastHeightPx = targetHPx;
-            _anchorBottomY = topY + targetHPx;
-            _lastMonitor = bounds.MonitorHandle;
-
-            _animator.Animate(
-                x, x, topY, topY, 255, 255, wPx, targetHPx,
-                durationMs: 240, easeOut: true, continueFromCurrent: true, behindTaskbar: false, hMon: bounds.MonitorHandle);
+            int targetHPx = Math.Clamp(rawHPx, 120, Math.Max(120, bounds.WorkArea.Bottom - topY - marginPx));
+            if (hasLive && Math.Abs(targetHPx - curH) <= 1) return;
+            _lastX = x; _lastExitY = bounds.Monitor.Top - targetHPx + 1; _lastWidthPx = wPx; _lastHeightPx = targetHPx;
+            _anchorBottomY = topY + targetHPx; _lastMonitor = bounds.MonitorHandle;
+            _animator.SetPositionAndSize(x, topY, wPx, targetHPx, behindTaskbar: false, hMon: bounds.MonitorHandle);
             return;
         }
 
-        int bottomY = hasLive
-            ? curY + curH
-            : (_anchorBottomY > 0 ? _anchorBottomY : bounds.WorkArea.Bottom - marginPx);
-        int maxBottomHPx = Math.Max(120, bottomY - bounds.WorkArea.Top - marginPx);
-        int clampedHPx = Math.Clamp(rawHPx, 120, maxBottomHPx);
-
-        _lastX = x;
-        _lastWidthPx = wPx;
-        _lastHeightPx = clampedHPx;
-        _anchorBottomY = bottomY;
-        _lastMonitor = bounds.MonitorHandle;
-
-        _animator.MorphHeightAnchored(
-            x, bottomY: bottomY, wPx, clampedHPx,
-            durationMs: 240, easeOut: true, easeInOut: true);
+        int bottomY = hasLive ? curY + curH : (_anchorBottomY > 0 ? _anchorBottomY : bounds.WorkArea.Bottom - marginPx);
+        int clampedHPx = Math.Clamp(rawHPx, 120, Math.Max(120, bottomY - bounds.WorkArea.Top - marginPx));
+        if (hasLive && Math.Abs(clampedHPx - curH) <= 1) return;
+        _lastX = x; _lastWidthPx = wPx; _lastHeightPx = clampedHPx; _anchorBottomY = bottomY; _lastMonitor = bounds.MonitorHandle;
+        // Single atomic bottom-anchored resize avoids repeated multi-frame DComp upward footer jitter.
+        _animator.SetPositionAndSize(x, bottomY - clampedHPx, wPx, clampedHPx, behindTaskbar: false, hMon: bounds.MonitorHandle);
     }
 
     private double ComputeMaxBodyDip()
     {
         var b = WindowInterop.GetActiveMonitorBounds(preferCursorMonitor: true);
-        double maxBody = Math.Min(560, Math.Max(260, (b.WorkArea.Height / b.Scale) - 74));
+        double maxBody = Math.Min(580, Math.Max(260, (b.WorkArea.Height / b.Scale) - 74));
         NormalScroller.MaxHeight = maxBody;
-        EditScroller.MaxHeight = Math.Max(200, maxBody - 46);
+        EditScroller.MaxHeight = maxBody;
+        SubPageScroller.MaxHeight = Math.Max(200, maxBody - 52);
         return maxBody;
+    }
+
+    private static double MeasureDesiredH(FrameworkElement el, double w)
+    {
+        el.Measure(new Windows.Foundation.Size(w, double.PositiveInfinity));
+        return el.DesiredSize.Height;
     }
 
     private double MeasureNormalHeightDip()
     {
-        double maxBody = ComputeMaxBodyDip();
-        NormalModulesHost.Measure(new Windows.Foundation.Size(NormalWidthDip - 2, double.PositiveInfinity));
-        double bodyH = NormalModulesHost.DesiredSize.Height;
-        return bodyH > 120 ? Math.Min(maxBody, Math.Ceiling(bodyH)) + 50 : 340;
+        double maxBody = ComputeMaxBodyDip(), h = MeasureDesiredH(NormalModulesHost, NormalWidthDip - 2);
+        return h > 120 ? Math.Min(maxBody, Math.Ceiling(h)) + 50 : 340;
     }
+
+    private double MeasureSubPageHeightDip() => MeasureNormalHeightDip();
 
     private double MeasureEditHeightDip()
     {
-        double maxBody = ComputeMaxBodyDip();
-        EditHeaderBorder.Measure(new Windows.Foundation.Size(NormalWidthDip - 2, double.PositiveInfinity));
-        EditBodyStack.Measure(new Windows.Foundation.Size(NormalWidthDip - 2, double.PositiveInfinity));
-        double totalBody = EditHeaderBorder.DesiredSize.Height + EditBodyStack.DesiredSize.Height;
-        double editH = totalBody > 120 ? Math.Min(maxBody, Math.Ceiling(totalBody)) + 50 : 380;
-        return Math.Max(editH, MeasureNormalHeightDip());
+        double maxBody = ComputeMaxBodyDip(), h = MeasureDesiredH(EditBodyStack, NormalWidthDip - 2);
+        return Math.Max(h > 120 ? Math.Min(maxBody, Math.Ceiling(h)) + 50 : 380, MeasureNormalHeightDip());
     }
 
     private double MeasureFlyoutHeightDip() =>
-        _editMode ? MeasureEditHeightDip() : MeasureNormalHeightDip();
+        _editMode ? MeasureEditHeightDip()
+        : _activeSubPageId is not null ? MeasureSubPageHeightDip()
+        : MeasureNormalHeightDip();
 
     private void OnEditModulesClicked(object sender, RoutedEventArgs e) => SetEditMode(!_editMode);
+    private void OnSubPageBackClicked(object sender, RoutedEventArgs e) => CloseSubPage();
 
     private void SetEditMode(bool enable)
     {
         if (_editMode == enable) return;
-        _editStoryboard?.Stop();
-        _editStoryboard = null;
-        int seq = ++_editTransitionSeq;
-
-        var cubicOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+        int seq = ++_layerSeq;
+        _activeSubPageId = null;
+        QuickPanelShellHelper.ResetLayerInstant(SubPageLayerRoot, visible: false);
 
         if (enable)
         {
-            _editMode = true;
-            _pendingLayoutRebuild = false;
-            UpdateEditButtonVisual();
-            _vm.SetSurfaceState(_isOpen, editMode: true);
-
+            _normalReorder.Cancel(); _editMode = true; _pendingLayoutRebuild = false;
+            UpdateEditButtonVisual(); _vm.SetSurfaceState(_isOpen, editMode: true);
             BuildEditLayerUi();
-            EditLayerRoot.Visibility = Visibility.Visible;
-            EditLayerRoot.Opacity = 0;
-            EditLayerRoot.IsHitTestVisible = false;
-            EditScroller.ChangeView(null, 0, null, disableAnimation: true);
-
-            NormalScroller.Visibility = Visibility.Visible;
-            NormalScroller.IsHitTestVisible = false;
-
-            MorphToHeightAnchored(MeasureEditHeightDip());
-
-            var sb = new Storyboard();
-
-            var normalOut = new DoubleAnimation
-            {
-                From = NormalScroller.Opacity,
-                To = 0,
-                Duration = TimeSpan.FromMilliseconds(110),
-                EasingFunction = cubicOut,
-            };
-            Storyboard.SetTarget(normalOut, NormalScroller);
-            Storyboard.SetTargetProperty(normalOut, "Opacity");
-            sb.Children.Add(normalOut);
-
-            var editIn = new DoubleAnimation
-            {
-                From = EditLayerRoot.Opacity,
-                To = 1,
-                BeginTime = TimeSpan.FromMilliseconds(130),
-                Duration = TimeSpan.FromMilliseconds(135),
-                EasingFunction = cubicOut,
-            };
-            Storyboard.SetTarget(editIn, EditLayerRoot);
-            Storyboard.SetTargetProperty(editIn, "Opacity");
-            sb.Children.Add(editIn);
-
-            sb.Completed += (_, _) =>
-            {
-                if (seq != _editTransitionSeq || !_isOpen || !_editMode) return;
-                NormalScroller.Visibility = Visibility.Collapsed;
-                NormalScroller.Opacity = 0;
-                EditLayerRoot.Opacity = 1;
-                EditLayerRoot.IsHitTestVisible = true;
-            };
-
-            _editStoryboard = sb;
-            sb.Begin();
+            QuickPanelShellHelper.FadeSwitchLayers(
+                NormalScroller, EditLayerRoot,
+                () => { EditScroller.ChangeView(null, 0, null, disableAnimation: true); MorphToHeightAnchored(MeasureEditHeightDip()); },
+                () => seq == _layerSeq && _isOpen && _editMode);
         }
         else
         {
-            _reorder.Cancel();
-            _editMode = false;
-            _pendingLayoutRebuild = false;
-            UpdateEditButtonVisual();
-            _vm.SetSurfaceState(_isOpen, editMode: false);
-
-            EditLayerRoot.IsHitTestVisible = false;
-
-            if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark))
-                BuildNormalLayerUi();
-            else
-                UpdateControlsInPlace();
-
-            NormalScroller.Visibility = Visibility.Visible;
-            NormalScroller.Opacity = 0;
-            NormalScroller.IsHitTestVisible = false;
-            NormalScroller.ChangeView(null, 0, null, disableAnimation: true);
-
-            MorphToHeightAnchored(MeasureNormalHeightDip());
-
-            var sb = new Storyboard();
-
-            var editOut = new DoubleAnimation
-            {
-                From = EditLayerRoot.Opacity,
-                To = 0,
-                Duration = TimeSpan.FromMilliseconds(105),
-                EasingFunction = cubicOut,
-            };
-            Storyboard.SetTarget(editOut, EditLayerRoot);
-            Storyboard.SetTargetProperty(editOut, "Opacity");
-            sb.Children.Add(editOut);
-
-            var normalIn = new DoubleAnimation
-            {
-                From = NormalScroller.Opacity,
-                To = 1,
-                BeginTime = TimeSpan.FromMilliseconds(140),
-                Duration = TimeSpan.FromMilliseconds(125),
-                EasingFunction = cubicOut,
-            };
-            Storyboard.SetTarget(normalIn, NormalScroller);
-            Storyboard.SetTargetProperty(normalIn, "Opacity");
-            sb.Children.Add(normalIn);
-
-            sb.Completed += (_, _) =>
-            {
-                if (seq != _editTransitionSeq || !_isOpen || _editMode) return;
-                EditLayerRoot.Visibility = Visibility.Collapsed;
-                EditLayerRoot.Opacity = 0;
-                NormalScroller.Opacity = 1;
-                NormalScroller.IsHitTestVisible = true;
-            };
-
-            _editStoryboard = sb;
-            sb.Begin();
+            _editReorder.Cancel(); _renderer.InvalidateEditPendingAnimations(); _editMode = false; _pendingLayoutRebuild = false;
+            UpdateEditButtonVisual(); _vm.SetSurfaceState(_isOpen, editMode: false);
+            if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark)) BuildNormalLayerUi();
+            else UpdateControlsInPlace();
+            QuickPanelShellHelper.FadeSwitchLayers(
+                EditLayerRoot, NormalScroller,
+                () => { NormalScroller.ChangeView(null, 0, null, disableAnimation: true); MorphToHeightAnchored(MeasureNormalHeightDip()); },
+                () => seq == _layerSeq && _isOpen && !_editMode);
         }
     }
 
     private void OnResetModulesClicked(object sender, RoutedEventArgs e)
     {
+        _renderer.InvalidateEditPendingAnimations();
         _vm.ResetDefaultModules();
         _normalLayerDirty = true;
         BuildEditLayerUi();
@@ -687,7 +670,7 @@ public sealed partial class QuickPanelWindow : Window
     {
         if (args.WindowActivationState == WindowActivationState.Deactivated && _isOpen)
         {
-            if (_reorder.IsDragging || Environment.TickCount64 - _reorder.LastDragEndedTick < 250)
+            if (IsAnyDragging || _editReorder.WasRecentDrag(250) || _normalReorder.WasRecentDrag(250))
                 return;
 
             _lastDeactivatedTick = Environment.TickCount64;
@@ -697,25 +680,44 @@ public sealed partial class QuickPanelWindow : Window
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Escape)
+        if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            if (_editMode)
+            if (_activeSubPageId is not null)
+                CloseSubPage();
+            else if (_editMode)
                 SetEditMode(false);
             else
                 HideFlyout();
+            return;
+        }
+
+        bool alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (alt && e.Key == VirtualKey.Left && _activeSubPageId is not null) { CloseSubPage(); e.Handled = true; return; }
+
+        bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+        if (ctrl && _activeSubPageId is null && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
+        {
+            if (QuickPanelShellHelper.TryReorderFocusedModule(Content.XamlRoot, e.Key, _vm, _renderer, () =>
+            {
+                if (_editMode) { _normalLayerDirty = true; BuildEditLayerUi(); }
+                else { BuildNormalLayerUi(); }
+                SyncSizeAndRestPlacement(smoothMorph: true);
+            }))
+                e.Handled = true;
+            return;
+        }
+
+        if (_activeSubPageId is null && !_editMode && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
+        {
+            if (QuickPanelShellHelper.TryMoveFocusInGrid(Content.XamlRoot, e.Key, _vm, _renderer))
+                e.Handled = true;
         }
     }
 
-    private void OnMonitorClicked(object sender, RoutedEventArgs e)
-    {
-        HideFlyout();
-        _navigator.ToggleMonitor();
-    }
-
-    private void OnSettingsClicked(object sender, RoutedEventArgs e)
-    {
-        HideFlyout();
-        _navigator.OpenSettings();
-    }
+    private void OnBatteryFooterClicked(object sender, RoutedEventArgs e) { HideFlyout(); _navigator.OpenSettings("battery"); }
+    private void OnMonitorClicked(object sender, RoutedEventArgs e) { HideFlyout(); _navigator.ToggleMonitor(); }
+    private void OnSettingsClicked(object sender, RoutedEventArgs e) { HideFlyout(); _navigator.OpenSettings(); }
 }

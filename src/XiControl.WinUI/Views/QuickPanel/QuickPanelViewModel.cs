@@ -94,9 +94,11 @@ internal sealed class QuickPanelViewModel : IDisposable
         var prefs = _uiPrefs.Current;
         var snap = _store.Current;
         var enabled = QuickSettingsModules.GetEnabledIds(prefs);
-        var qsProv = QuickShareResult?.ResolveActive(prefs.QuickShareProvider)?.Provider ?? QuickShareProvider.None;
+        var qsResult = QuickShareResult;
+        var qsProv = qsResult?.ResolveActive(prefs.QuickShareProvider)?.Provider ?? QuickShareProvider.None;
+        bool qsBoth = qsResult?.HasBoth == true;
         var modesKey = string.Join(",", snap.State.VisiblePerfModes.Select(m => (int)m));
-        return $"{isDark}|{Loc.Current}|{CarePickerExpanded}|{TouchpadAvailable}|{TouchscreenAvailable}|{Brightness.HasValue}|{Volume.HasValue}|{snap.Config.RefreshRateFeatureEnabled}|{snap.Config.OwlFeatureEnabled}|{prefs.QuickShareTileVisible}|{qsProv}|{modesKey}|{string.Join(",", enabled)}";
+        return $"{isDark}|{Loc.Current}|{CarePickerExpanded}|{TouchpadAvailable}|{TouchscreenAvailable}|{Brightness.HasValue}|{Volume.HasValue}|{snap.Config.RefreshRateFeatureEnabled}|{snap.Config.OwlFeatureEnabled}|{prefs.QuickShareTileVisible}|{qsProv}|{qsBoth}|{modesKey}|{string.Join(",", enabled)}";
     }
 
     public List<string> GetEnabledModuleIds() => QuickSettingsModules.GetEnabledIds(_uiPrefs.Current);
@@ -187,6 +189,15 @@ internal sealed class QuickPanelViewModel : IDisposable
 
     public void SetPerfMode(PerfMode mode) => _ = _backend.ExecuteAsync(new SetPerfModeCommand(mode));
     public void SetCareLimit(int percent) => _ = _backend.ExecuteAsync(new SetCareLimitCommand(percent));
+    public ValueTask<HardwareCommandResult> SetCareLimitWithResultAsync(int percent) =>
+        _backend.ExecuteAsync(new SetCareLimitCommand(percent));
+    public void SetRefreshRates(int acHz, int batteryHz) =>
+        _ = _backend.ExecuteAsync(new SetRefreshRatesCommand(acHz, batteryHz));
+    public void SetQuickShareProvider(string provider)
+    {
+        _uiPrefs.SetQuickShareProvider(provider);
+        StateChanged?.Invoke();
+    }
 
     public QuickShareProviderInfo? ResolveActiveQuickShare() =>
         (QuickShareResult ?? QuickShareHelper.Detect()).ResolveActive(_uiPrefs.Current.QuickShareProvider);

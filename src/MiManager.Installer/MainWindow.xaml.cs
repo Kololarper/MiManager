@@ -221,6 +221,25 @@ public partial class MainWindow : Window
             }
         }
 
+        bool cleanUserConfig = false;
+        var compat = _orchestrator.CheckConfigCompatibility(targetDir, _user);
+        if (compat.RequiresCleanInstall)
+        {
+            _logger.Warn($"Incompatible configuration detected: {compat.Reason}");
+            var cleanConfirm = new ConfirmDialog(
+                "Incompatible configuration detected",
+                $"{compat.Reason}\n\nTo prevent crashes or broken behavior, Mi Manager Setup needs to perform a clean configuration install.\n\nYour existing config files will be backed up first (system recovery data stays protected), and fresh default settings will be created on next launch.\n\nAccept clean install to continue, or Cancel to keep everything as it is.",
+                "Clean Install",
+                isDanger: true) { Owner = this };
+
+            if (cleanConfirm.ShowDialog() != true)
+            {
+                _logger.Info("User cancelled installation after incompatible configuration warning.");
+                return;
+            }
+            cleanUserConfig = true;
+        }
+
         _lastRetryAction = ExecuteInstallFlowAsync;
 
         await RunOperationAsync(async (progress, ct) =>
@@ -235,6 +254,7 @@ public partial class MainWindow : Window
                     Operation = InstallerOperation.Install,
                     TargetDirectory = targetDir,
                     AlreadyInstalledMode = alreadyMode,
+                    CleanUserConfig = cleanUserConfig,
                     SetupExecutablePath = Environment.ProcessPath,
                     User = _user
                 }, _logger, progress, ct);
@@ -244,6 +264,7 @@ public partial class MainWindow : Window
             {
                 TargetDirectory = targetDir,
                 AlreadyInstalledMode = alreadyMode,
+                CleanUserConfig = cleanUserConfig,
                 SetupExecutablePath = Environment.ProcessPath,
                 User = _user
             }, progress, ct);

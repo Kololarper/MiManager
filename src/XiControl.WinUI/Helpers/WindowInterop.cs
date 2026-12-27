@@ -40,6 +40,7 @@ public static class WindowInterop
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_FRAMECHANGED = 0x0020;
+    private const uint SWP_NOCOPYBITS = 0x0100;
     private const uint SWP_NOOWNERZORDER = 0x0200;
 
     public readonly record struct MonitorBounds(
@@ -118,7 +119,7 @@ public static class WindowInterop
     public static void ResizeAndMoveFast(nint hwnd, int x, int y, int widthPx, int heightPx)
     {
         _ = SetWindowPos(hwnd, 0, x, y, widthPx, heightPx,
-            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
     }
 
     public static void SetWindowAlpha(nint hwnd, byte alpha)

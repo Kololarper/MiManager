@@ -119,7 +119,9 @@ public sealed class PayloadManifest
     public int ManifestVersion { get; set; } = 1;
     public string ProductName { get; set; } = "Mi Manager";
     public string Publisher { get; set; } = "Mi Manager Contributors (based on Oksion/XiControl)";
-    public string AppVersion { get; set; } = "0.9.1";
+    public string AppVersion { get; set; } = "0.10.0";
+    public string MinUpgradeFromVersion { get; set; } = "0.4.0";
+    public int SupportedConfigSchemaVersion { get; set; } = 1;
     public string PayloadFileName { get; set; } = "payload.zip";
     public string PayloadSha256 { get; set; } = "";
     public long PayloadUncompressedBytes { get; set; }
@@ -179,6 +181,7 @@ public sealed class InstallOptions
     public string TargetDirectory { get; set; } = "";
     public UserSessionContext User { get; set; } = UserSessionContext.FromCurrentUser();
     public AlreadyInstalledMode AlreadyInstalledMode { get; set; } = AlreadyInstalledMode.InPlaceUpdate;
+    public bool CleanUserConfig { get; set; }
     public string? SetupExecutablePath { get; set; }
 }
 

@@ -39,7 +39,7 @@ public sealed partial class SettingsExpanderControl : UserControl
 
         if (headerRight is not null)
         {
-            HeaderRightPresenter.Content = headerRight;
+            HeaderRightPresenter.Content = Win11Ui.NormalizeRightControl(headerRight);
         }
 
         foreach (var child in children)
@@ -50,11 +50,29 @@ public sealed partial class SettingsExpanderControl : UserControl
         SetExpanded(isExpanded);
     }
 
+    public void SetDescription(string? description)
+    {
+        bool hasDesc = !string.IsNullOrWhiteSpace(description);
+        DescriptionText.Text = hasDesc ? description! : "";
+        DescriptionText.Visibility = hasDesc ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void SetExpanded(bool expanded)
     {
         _expanded = expanded;
         ItemsBorder.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
         ChevronIcon.Glyph = _expanded ? "\uE70E" : "\uE70D";
+    }
+
+    private void OnHeaderPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (Win11Ui.TryGetThemeBrush("SubtleFillColorSecondaryBrush") is Microsoft.UI.Xaml.Media.Brush b)
+            HeaderBar.Background = b;
+    }
+
+    private void OnHeaderPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        HeaderBar.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
 
     private void OnHeaderTapped(object sender, TappedRoutedEventArgs e)

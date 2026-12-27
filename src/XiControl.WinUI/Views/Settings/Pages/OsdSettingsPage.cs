@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using XiControl.Contracts;
+using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.Ui;
 using XiControl.WinUI.Controls;
@@ -26,7 +27,7 @@ internal static class OsdSettingsPage
             FluentRegularIcon.Alert));
 
         int[] durItems = OsdDurations.Contains(cfg.OsdDurationMs) ? OsdDurations : [.. OsdDurations.Append(cfg.OsdDurationMs).Order()];
-        var durCombo = new ComboBox { MinWidth = 156 };
+        var durCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         foreach (int ms in durItems) durCombo.Items.Add(Loc.T("settings.osd.duration.sec", ms / 1000.0));
         int durIdx = Array.IndexOf(durItems, cfg.OsdDurationMs);
         durCombo.SelectedIndex = durIdx < 0 ? Array.IndexOf(durItems, 2800) : durIdx;
@@ -35,12 +36,12 @@ internal static class OsdSettingsPage
             if (durCombo.SelectedIndex >= 0)
                 _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(DurationMs: durItems[durCombo.SelectedIndex]));
         };
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.osd.duration"), Loc.T("settings.osd.duration.desc"), durCombo, FluentRegularIcon.Timer));
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.duration"), Loc.T("settings.osd.duration.desc"), durCombo, FluentRegularIcon.Timer));
 
         int curTrans = OsdOpacity.Clamp(cfg.OsdTransparencyPercent);
         int[] steps = [.. Enumerable.Range(0, OsdOpacity.MaxPercent / 10 + 1).Select(i => i * 10)];
         int[] transItems = steps.Contains(curTrans) ? steps : [.. steps.Append(curTrans).Order()];
-        var transCombo = new ComboBox { MinWidth = 156 };
+        var transCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         foreach (int p in transItems)
             transCombo.Items.Add(p == 0 ? Loc.T("settings.osd.transparency.none") : $"{p}%");
         transCombo.SelectedIndex = Math.Max(0, Array.IndexOf(transItems, curTrans));
@@ -55,7 +56,7 @@ internal static class OsdSettingsPage
         previewBtn.Click += (_, _) => _ = ctx.Backend.ExecuteAsync(new PreviewOsdCommand());
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.osd.preview"), Loc.T("settings.osd.preview.desc"), previewBtn, FluentRegularIcon.Play));
 
-        stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.osd.locks")));
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.locks")));
         stack.Children.Add(Win11Ui.Caption(Loc.T("settings.osd.locks.note")));
 
         void AddLockRow(LockOsd key, string titleKey) =>
@@ -68,6 +69,18 @@ internal static class OsdSettingsPage
         AddLockRow(LockOsd.NumLock, "settings.osd.lock.num");
         AddLockRow(LockOsd.FnLock, "settings.osd.lock.fn");
         AddLockRow(LockOsd.WinKeyLock, "settings.osd.lock.winkey");
+
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.more")));
+        stack.Children.Add(Win11Ui.NavCard(
+            ForkLoc.T("ext.osd.link.charger"),
+            ForkLoc.T("ext.osd.link.charger.desc"),
+            FluentRegularIcon.PlugConnected,
+            () => ctx.Navigator.OpenSettings("battery")));
+        stack.Children.Add(Win11Ui.NavCard(
+            ForkLoc.T("ext.osd.link.edges"),
+            ForkLoc.T("ext.osd.link.edges.desc"),
+            FluentRegularIcon.SlideSize,
+            () => ctx.Navigator.OpenSettings("touchpad")));
 
         return stack;
     }

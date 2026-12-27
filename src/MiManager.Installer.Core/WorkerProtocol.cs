@@ -9,6 +9,7 @@ public sealed class WorkerRequest
     public string? TargetDirectory { get; set; }
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public AlreadyInstalledMode AlreadyInstalledMode { get; set; } = AlreadyInstalledMode.InPlaceUpdate;
+    public bool CleanUserConfig { get; set; }
     public bool RemoveUserConfiguration { get; set; }
     public bool DeferSelfDeletion { get; set; }
     public string? SetupExecutablePath { get; set; }

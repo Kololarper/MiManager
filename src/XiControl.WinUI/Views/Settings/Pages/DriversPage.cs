@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using XiControl.Contracts;
+using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.Services;
 using XiControl.SystemIntegration;
@@ -23,7 +24,7 @@ internal static class DriversPage
         if (!showHeader)
             stack.Children.Add(Win11Ui.Caption(Loc.T("settings.drivers.sub")));
 
-        stack.Children.Add(Win11Ui.Caption(Loc.T("settings.drivers.privacy")));
+        stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.drivers.privacy")));
 
         var r = ctx.Drivers.Current;
         bool running = r.Status == DriverCheckStatus.Running;
@@ -47,8 +48,8 @@ internal static class DriversPage
 
         // Xiaomi OEM Windows Services
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.drivers.oem.group")));
-        AddOemServiceCard(stack, ctx, rebuild, OemDriverCatalogService.DeviceServiceName, "settings.drivers.oem.");
-        AddOemServiceCard(stack, ctx, rebuild, OemDriverCatalogService.BaseServiceName, "settings.drivers.oem.base.");
+        AddOemServiceCard(stack, ctx, rebuild, OemDriverCatalogService.DeviceServiceName, "ext.drivers.oem.");
+        AddOemServiceCard(stack, ctx, rebuild, OemDriverCatalogService.BaseServiceName, "ext.drivers.oem.base.");
 
         var moreBtn = new Button { Content = Loc.T("settings.drivers.oem.more"), Margin = new Thickness(0, 6, 0, 8) };
         moreBtn.Click += (_, _) => DesktopLaunchService.OpenUrl(OemDocsUrl);
@@ -106,7 +107,7 @@ internal static class DriversPage
         switch (cached.State)
         {
             case OemServiceState.NotInstalled:
-                desc = Loc.T(prefix + "missing");
+                desc = ForkLoc.T(prefix + "missing");
                 ctl = Win11Ui.ValueText(Loc.T("settings.drivers.oem.v.missing"));
                 break;
             case OemServiceState.NoAccess:
@@ -118,7 +119,7 @@ internal static class DriversPage
                 ctl = Win11Ui.ValueText(Loc.T("settings.drivers.oem.v.unknown"));
                 break;
             case OemServiceState.Disabled:
-                desc = Loc.T(prefix + "off");
+                desc = ForkLoc.T(prefix + "off");
                 ctl = TwoStepConfirmButton(Loc.T("settings.drivers.oem.enable"), Loc.T("settings.drivers.oem.enable.confirm"), () =>
                 {
                     _ = Task.Run(async () =>
@@ -140,7 +141,7 @@ internal static class DriversPage
                     OemStartType.Disabled => "settings.drivers.oem.start.disabled",
                     _ => "settings.drivers.oem.start.unknown",
                 });
-                desc = $"{Loc.T(prefix + "desc")}\n{Loc.T("settings.drivers.oem.status", st, start)}";
+                desc = $"{ForkLoc.T(prefix + "desc")}\n{Loc.T("settings.drivers.oem.status", st, start)}";
                 ctl = TwoStepConfirmButton(Loc.T("settings.drivers.oem.disable"), Loc.T("settings.drivers.oem.disable.confirm"), () =>
                 {
                     _ = Task.Run(async () =>
@@ -183,7 +184,7 @@ internal static class DriversPage
         var offered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (r.BiosOffer is { } bios)
         {
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.drivers.bios.warn"), InfoBarSeverity.Warning));
+            stack.Children.Add(Win11Ui.Note(ForkLoc.T("ext.drivers.bios.warn"), InfoBarSeverity.Warning));
             stack.Children.Add(Win11Ui.Card(Loc.T("settings.drivers.bios.package"), PackageText(bios), DownloadControl(bios, offered)));
         }
 
@@ -198,7 +199,7 @@ internal static class DriversPage
         }
         else
         {
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.drivers.updates.warn"), InfoBarSeverity.Warning));
+            stack.Children.Add(Win11Ui.Note(ForkLoc.T("ext.drivers.updates.warn"), InfoBarSeverity.Warning));
             foreach (var u in updates)
             {
                 string desc = Loc.T("settings.drivers.update.desc", u.Installed ?? "—", u.Catalog, PackageText(u.Package));
@@ -210,7 +211,7 @@ internal static class DriversPage
         if (firmware.Count > 0)
         {
             stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.drivers.firmware.group")));
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.drivers.firmware.warn"), InfoBarSeverity.Warning));
+            stack.Children.Add(Win11Ui.Note(ForkLoc.T("ext.drivers.firmware.warn"), InfoBarSeverity.Warning));
             foreach (var f in firmware)
             {
                 string pkg = PackageText(f.Package);
@@ -249,7 +250,10 @@ internal static class DriversPage
             if (up > 0) parts.Add(Loc.T("settings.drivers.summary.update", up));
             if (same > 0) parts.Add(Loc.T("settings.drivers.summary.same", same));
             if (newer > 0) parts.Add(Loc.T("settings.drivers.summary.newer", newer));
-            stack.Children.Add(Win11Ui.Card(ModuleName(g.Key), g.First().Device, Win11Ui.ValueText(string.Join(" · ", parts))));
+            var summaryText = Win11Ui.ValueText(string.Join(" · ", parts));
+            if (up > 0 && Win11Ui.TryGetThemeBrush("AccentTextFillColorPrimaryBrush") is Microsoft.UI.Xaml.Media.Brush accentBrush)
+                summaryText.Foreground = accentBrush;
+            stack.Children.Add(Win11Ui.Card(ModuleName(g.Key), g.First().Device, summaryText));
         }
         if (drivers.Any(x => x.State == DriverState.Newer))
             stack.Children.Add(Win11Ui.Caption(Loc.T("settings.drivers.summary.note")));

@@ -236,6 +236,7 @@ internal static class ElevatedWorker
                 {
                     TargetDirectory = req.TargetDirectory ?? PathValidator.DefaultInstallDirectory,
                     AlreadyInstalledMode = req.AlreadyInstalledMode,
+                    CleanUserConfig = req.CleanUserConfig,
                     SetupExecutablePath = req.SetupExecutablePath,
                     User = req.User
                 }, progress).ConfigureAwait(false),

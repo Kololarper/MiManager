@@ -19,8 +19,10 @@
                 MinHeight="64"
                 Padding="16,12,12,12"
                 ColumnDefinitions="Auto,*,Auto,Auto"
-                ColumnSpacing="14"
+                ColumnSpacing="12"
                 Background="Transparent"
+                PointerEntered="OnHeaderPointerEntered"
+                PointerExited="OnHeaderPointerExited"
                 Tapped="OnHeaderTapped">
 
                 <FontIcon
@@ -77,10 +79,10 @@
                 </Button>
             </Grid>
 
-            <!-- Collapsible Secondary Items Container -->
+            <!-- Collapsible Secondary Items Container (matches card surface color seamlessly) -->
             <Border
                 x:Name="ItemsBorder"
-                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,1,0,0"
                 CornerRadius="0,0,4,4"

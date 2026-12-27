@@ -34,7 +34,10 @@ public sealed class FluentAcrylicController : IDisposable
                 IsInputActive = true,
             };
 
-            _controller = new DesktopAcrylicController();
+            _controller = new DesktopAcrylicController
+            {
+                Kind = _isOsd ? DesktopAcrylicKind.Default : DesktopAcrylicKind.Base,
+            };
             ApplyPalette(isDark);
 
             _controller.AddSystemBackdropTarget(_window.As<ICompositionSupportsSystemBackdrop>());
@@ -85,11 +88,12 @@ public sealed class FluentAcrylicController : IDisposable
             }
             else
             {
-                // Native Windows 11 Win+A Quick Settings Dark Acrylic (blur + subtle smoky charcoal tint)
-                _controller.TintColor = Windows.UI.Color.FromArgb(255, 32, 32, 34);
-                _controller.TintOpacity = Math.Clamp(0.66f * _opacityScale, 0.35f, 0.80f);
-                _controller.LuminosityOpacity = Math.Clamp(0.90f * _opacityScale + 0.05f * (1f - _opacityScale), 0.58f, 0.96f);
-                _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 32, 32, 34);
+                // Microsoft WinUI 3 SystemControlTransientBackgroundBrush baseline (Dark)
+                // Low TintOpacity + high LuminosityOpacity matches native Windows 11 Win+A frost.
+                _controller.TintColor = Windows.UI.Color.FromArgb(255, 44, 44, 44);
+                _controller.TintOpacity = Math.Clamp(0.15f * _opacityScale, 0.08f, 0.45f);
+                _controller.LuminosityOpacity = Math.Clamp(0.96f * _opacityScale, 0.62f, 0.98f);
+                _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 32, 32, 32);
             }
         }
         else
@@ -104,11 +108,12 @@ public sealed class FluentAcrylicController : IDisposable
             }
             else
             {
-                // Native Windows 11 Win+A Quick Settings Light Acrylic (blur + subtle frosted alabaster tint)
-                _controller.TintColor = Windows.UI.Color.FromArgb(255, 244, 244, 248);
-                _controller.TintOpacity = Math.Clamp(0.72f * _opacityScale, 0.40f, 0.84f);
-                _controller.LuminosityOpacity = Math.Clamp(0.90f * _opacityScale + 0.05f * (1f - _opacityScale), 0.58f, 0.96f);
-                _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 243, 243, 246);
+                // Microsoft WinUI 3 SystemControlTransientBackgroundBrush baseline (Light)
+                // Zero TintOpacity + 0.85 LuminosityOpacity matches native Windows 11 Win+A frost.
+                _controller.TintColor = Windows.UI.Color.FromArgb(255, 252, 252, 252);
+                _controller.TintOpacity = 0.0f;
+                _controller.LuminosityOpacity = Math.Clamp(0.85f * _opacityScale, 0.55f, 0.95f);
+                _controller.FallbackColor = Windows.UI.Color.FromArgb(255, 243, 243, 243);
             }
         }
     }

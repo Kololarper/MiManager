@@ -35,7 +35,7 @@ public sealed partial class SettingsWindow : Window
         new("personalization", "ext.nav.personalization", FluentColorIcon.Personalization, SeparatorBefore: true),
         new("osd", "settings.tab.osd", FluentColorIcon.Osd),
         new("system", "ext.nav.system", FluentColorIcon.System),
-        new("developer", "Developer Options", FluentColorIcon.Developer, IsFooter: true),
+        new("developer", "ext.nav.developer", FluentColorIcon.Developer, IsFooter: true),
         new("about", "settings.tab.about", FluentColorIcon.About, IsFooter: true),
     ];
 
@@ -311,7 +311,7 @@ public sealed partial class SettingsWindow : Window
 
             var item = new NavigationViewItem
             {
-                Content = entry.Route == "developer" ? entry.LocKey : ForkLoc.T(entry.LocKey),
+                Content = ForkLoc.T(entry.LocKey),
                 Tag = entry.Route,
                 Icon = FluentIcons.CreateColorIcon(entry.Icon, 20),
             };
@@ -349,7 +349,7 @@ public sealed partial class SettingsWindow : Window
             ({ } a, { } b) => $"{a} · {b}",
             ({ } a, null) => a,
             (null, { } b) => b,
-            _ => "MiCommonInterface",
+            _ => ForkLoc.T("ext.status.ready"),
         };
     }
 
@@ -393,14 +393,14 @@ public sealed partial class SettingsWindow : Window
 
         var hits = SettingsSearchIndex.Search(sender.Text);
         if (hits.Count == 0 && !string.IsNullOrWhiteSpace(sender.Text))
-            sender.ItemsSource = new[] { ForkLoc.T("ext.nav.search.empty") };
+            sender.ItemsSource = new[] { new SettingsSearchIndex.SearchEntry("", "ext.nav.search.empty", "", "") };
         else
             sender.ItemsSource = hits;
     }
 
     private void OnSearchSuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
     {
-        if (args.SelectedItem is SettingsSearchIndex.SearchEntry entry)
+        if (args.SelectedItem is SettingsSearchIndex.SearchEntry entry && !string.IsNullOrEmpty(entry.PageKey))
         {
             NavigateTo(entry.PageKey);
             sender.Text = "";
@@ -409,14 +409,14 @@ public sealed partial class SettingsWindow : Window
 
     private void OnSearchQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        if (args.ChosenSuggestion is SettingsSearchIndex.SearchEntry chosen)
+        if (args.ChosenSuggestion is SettingsSearchIndex.SearchEntry chosen && !string.IsNullOrEmpty(chosen.PageKey))
         {
             NavigateTo(chosen.PageKey);
             sender.Text = "";
             return;
         }
         var first = SettingsSearchIndex.Search(args.QueryText).FirstOrDefault();
-        if (first is not null)
+        if (first is not null && !string.IsNullOrEmpty(first.PageKey))
         {
             NavigateTo(first.PageKey);
             sender.Text = "";
@@ -476,8 +476,8 @@ public sealed partial class SettingsWindow : Window
             "battery" => GeneralAndFeaturesPages.BuildBattery(this, _ctx, Rebuild),
             "perf" => PerfAndDisplayPages.BuildPerformance(_ctx, _perfEditingAc, ac => _perfEditingAc = ac, Rebuild),
             "display" => PerfAndDisplayPages.BuildDisplay(_ctx, _displayEditingAc, ac => _displayEditingAc = ac, Rebuild),
-            "touchpad" => TouchpadAndKeysPages.BuildTouchpad(_ctx, Rebuild),
-            "keys" => TouchpadAndKeysPages.BuildKeys(_ctx, Rebuild),
+            "touchpad" => TouchpadAndKeysPages.BuildTouchpad(_ctx, Rebuild, this),
+            "keys" => TouchpadAndKeysPages.BuildKeys(_ctx, Rebuild, this),
             "personalization" => GeneralAndFeaturesPages.BuildPersonalization(_ctx, Rebuild),
             "osd" => OsdSettingsPage.Build(_ctx),
             "system" => SystemHubPage.Build(_ctx, Navigate, Rebuild),

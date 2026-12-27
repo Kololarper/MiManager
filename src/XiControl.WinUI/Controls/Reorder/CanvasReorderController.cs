@@ -1,8 +1,11 @@
+using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using XiControl.Extensions;
 
@@ -15,68 +18,79 @@ internal readonly record struct CanvasReorderTarget(
     FrameworkElement? VisualElement = null);
 
 /// <summary>
-/// Clean, glitch-free Windows 11-style drag-and-drop reorder controller shared by
-/// Quick Settings edit mode and the Settings Homepage Bento dashboard.
-/// - Lifts a pixel-exact <see cref="RenderTargetBitmap"/> capture of the <b>real full tile</b>
-///   onto the top-level <see cref="OverlayCanvas"/> (explicitly sized in DIPs for 125–200% DPI),
-///   anchored at the exact click grab point with zero <c>ScrollViewer</c> clipping or <c>ZIndex</c> hacks.
-/// - Uses sticky nearest-slot hysteresis so siblings never ping-pong across gaps.
-/// - Respects geometry: compact 3-column toggles shift in X &amp; Y; full-width blocks shift strictly in Y.
-/// - Stops every <see cref="Storyboard"/> before resetting transforms (<c>FillBehavior.HoldEnd</c> safe).
-/// - Uses a tracked, cancel-safe settle animation whose destination matches <see cref="CanvasReorderEngine.TryApplyDrop"/>.
+/// GPU-composited Windows 11-style drag-and-drop reorder controller shared by
+/// Quick Settings (both Edit mode and Normal-mode long-press direct drag) and the Settings Homepage Bento dashboard.
+/// - Drives sibling displacements and settle glide via <see cref="SpringVector3NaturalMotionAnimation"/> off the UI thread.
+/// - Lifts a pixel-exact <see cref="RenderTargetBitmap"/> capture of the real full tile onto <see cref="OverlayCanvas"/>.
+/// - Supports optional <see cref="LongPressDelayMs"/> so clickable tiles toggle on tap and lift on hold (Win11 24H2 behavior).
+/// - Uses sticky nearest-slot hysteresis while properly cancelling stale dwell timers when returning over the source slot.
 /// </summary>
 internal sealed class CanvasReorderController
 {
-    private const double PushDurationMs = 175;
-    private const double SettleDurationMs = 140;
     private const double DwellDelayMs = 115;
-    private const double LiftScale = 1.04;
+    private const float LiftScale = 1.04f;
+    private const float LiftDurationMs = 120f;
+    private const float SettleDurationMs = 155f;
 
     public required Canvas OverlayCanvas { get; init; }
     public double TargetPaddingDip { get; init; } = 4.0;
+    public double ColGapDip { get; init; } = 10.0;
+    public double RowGapDip { get; init; } = 12.0;
+    public double SectionGapDip { get; init; } = 12.0;
+    public double LongPressDelayMs { get; init; }
     public Func<bool>? IsDragAllowed { get; init; }
     public required Func<string, FrameworkElement> BuildGhost { get; init; }
     public required Func<IReadOnlyList<CanvasReorderTarget>> GetTargets { get; init; }
     public Func<FrameworkElement?>? GetTargetsContainer { get; init; }
+    public Func<FrameworkElement?>? GetViewportClipElement { get; init; }
     public Func<FrameworkElement?>? GetRemoveZone { get; init; }
     public Func<FrameworkElement?>? GetTailZone { get; init; }
+    public Func<string, (bool IsCompact, double HeightDip)>? GetAddItemSize { get; init; }
     public Action<ReorderHitDecision>? ApplyHoverVisuals { get; init; }
+    public Action? OnDragEnded { get; init; }
     public required Action<string, bool, ReorderHitDecision> CommitDrop { get; init; }
 
     private string? _srcId;
     private bool _srcIsAdd;
     private FrameworkElement? _srcVisual;
     private UIElement? _captureEl;
+    private Pointer? _pendingPointer;
     private ReorderPoint _startPt;
+    private ReorderPoint _lastPt;
     private double _grabOffsetX;
     private double _grabOffsetY;
     private double _ghostW;
     private double _ghostH;
     private bool _dragActive;
     private bool _settling;
+    private bool _pendingLongPress;
     private int _dragSeq;
     private FrameworkElement? _floatingVisual;
     private ReorderHitDecision _lastHit = ReorderHitDecision.None;
     private ReorderHitDecision _stickySlotHit = ReorderHitDecision.None;
     private ReorderHitDecision _pendingDwellHit = ReorderHitDecision.None;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _dwellTimer;
-    private Storyboard? _settleSb;
+    private DispatcherQueueTimer? _dwellTimer;
+    private DispatcherQueueTimer? _longPressTimer;
+    private CompositionScopedBatch? _settleBatch;
 
     private IReadOnlyList<CanvasReorderTarget>? _restTargets;
     private ReorderTargetSlot[]? _restSlots;
-    private readonly Dictionary<FrameworkElement, Storyboard> _activeAnims = new();
+    private readonly List<Visual> _animatedSiblingVisuals = [];
 
     public bool IsDragging => _dragActive || _settling;
     public long LastDragEndedTick { get; private set; }
+    public bool WasRecentDrag(long windowMs = 280) =>
+        _dragActive || _settling || (LastDragEndedTick > 0 && Environment.TickCount64 - LastDragEndedTick < windowMs);
 
     public void Attach(
         UIElement captureTarget,
         string itemId,
         bool isAdd,
         UIElement visualToDim,
-        Action? onClickWithoutDrag = null)
+        Action? onClickWithoutDrag = null,
+        bool handledEventsToo = false)
     {
-        captureTarget.PointerPressed += (_, e) =>
+        void OnPressed(object sender, PointerRoutedEventArgs e)
         {
             if (_settling || IsDragAllowed?.Invoke() == false) return;
             var pt = e.GetCurrentPoint(OverlayCanvas);
@@ -87,17 +101,39 @@ internal sealed class CanvasReorderController
             _srcIsAdd = isAdd;
             _srcVisual = visualToDim as FrameworkElement;
             _captureEl = captureTarget;
-            _startPt = new ReorderPoint(pt.Position.X, pt.Position.Y);
+            _pendingPointer = e.Pointer;
+            _startPt = _lastPt = new ReorderPoint(pt.Position.X, pt.Position.Y);
             _dragActive = false;
-            captureTarget.CapturePointer(e.Pointer);
-            e.Handled = true;
-        };
 
-        captureTarget.PointerMoved += (_, e) =>
+            if (LongPressDelayMs > 0 && !isAdd)
+            {
+                _pendingLongPress = true;
+                EnsureLongPressTimer();
+                _longPressTimer!.Interval = TimeSpan.FromMilliseconds(LongPressDelayMs);
+                _longPressTimer.Stop();
+                _longPressTimer.Start();
+            }
+            else
+            {
+                _pendingLongPress = false;
+                try { captureTarget.CapturePointer(e.Pointer); } catch { /* ignore */ }
+                e.Handled = true;
+            }
+        }
+
+        void OnMoved(object sender, PointerRoutedEventArgs e)
         {
             if (_captureEl != captureTarget || _srcId is null) return;
             var p = e.GetCurrentPoint(OverlayCanvas).Position;
             var cur = new ReorderPoint(p.X, p.Y);
+            _lastPt = cur;
+
+            if (_pendingLongPress && !_dragActive)
+            {
+                if (CanvasReorderEngine.HasExceededDragThreshold(_startPt, cur))
+                    Cancel();
+                return;
+            }
 
             if (!_dragActive)
             {
@@ -110,13 +146,14 @@ internal sealed class CanvasReorderController
             PositionFloatingVisual(cur);
             UpdateHitTest(cur);
             e.Handled = true;
-        };
+        }
 
-        captureTarget.PointerReleased += (_, e) =>
+        void OnReleased(object sender, PointerRoutedEventArgs e)
         {
             if (_captureEl != captureTarget) return;
 
             bool wasActive = _dragActive;
+            bool wasLongPressPending = _pendingLongPress;
             string? srcId = _srcId;
             bool srcIsAdd = _srcIsAdd;
             ReorderHitDecision hit = _lastHit.Kind != ReorderHitKind.None ? _lastHit : _stickySlotHit;
@@ -125,14 +162,20 @@ internal sealed class CanvasReorderController
             var restSlots = _restSlots;
             int seq = _dragSeq;
 
-            // Clear capture element BEFORE releasing so PointerCaptureLost doesn't double-clean.
+            _pendingLongPress = false;
+            StopLongPressTimer();
+            _pendingPointer = null;
             _captureEl = null;
-            try { captureTarget.ReleasePointerCapture(e.Pointer); } catch { /* ignore */ }
+            if (!wasLongPressPending)
+            {
+                try { captureTarget.ReleasePointerCapture(e.Pointer); } catch { /* ignore */ }
+            }
 
             if (!wasActive)
             {
                 Cancel();
-                onClickWithoutDrag?.Invoke();
+                if (!wasLongPressPending)
+                    onClickWithoutDrag?.Invoke();
                 return;
             }
 
@@ -142,7 +185,6 @@ internal sealed class CanvasReorderController
                 return;
             }
 
-            // Smoothly glide the lifted tile into the exact destination slot computed via TryApplyDrop.
             if (!srcIsAdd && floating is not null && hit.Kind != ReorderHitKind.RemoveZone
                 && restTargets is not null && restSlots is not null)
             {
@@ -160,13 +202,59 @@ internal sealed class CanvasReorderController
             Cancel();
             CommitDrop(srcId, srcIsAdd, hit);
             e.Handled = true;
-        };
+        }
 
-        captureTarget.PointerCaptureLost += (_, _) =>
+        void OnCanceledOrLost(object sender, PointerRoutedEventArgs e)
         {
             if (_captureEl == captureTarget)
                 Cancel();
+        }
+
+        if (handledEventsToo)
+        {
+            captureTarget.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPressed), handledEventsToo: true);
+            captureTarget.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnMoved), handledEventsToo: true);
+            captureTarget.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnReleased), handledEventsToo: true);
+            captureTarget.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnCanceledOrLost), handledEventsToo: true);
+            captureTarget.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnCanceledOrLost), handledEventsToo: true);
+        }
+        else
+        {
+            captureTarget.PointerPressed += OnPressed;
+            captureTarget.PointerMoved += OnMoved;
+            captureTarget.PointerReleased += OnReleased;
+            captureTarget.PointerCaptureLost += OnCanceledOrLost;
+        }
+    }
+
+    private void EnsureLongPressTimer()
+    {
+        if (_longPressTimer is not null) return;
+        _longPressTimer = OverlayCanvas.DispatcherQueue.CreateTimer();
+        _longPressTimer.IsRepeating = false;
+        _longPressTimer.Tick += (_, _) =>
+        {
+            if (!_pendingLongPress || _dragActive || _settling || _srcId is null || _captureEl is null)
+                return;
+            if (IsDragAllowed?.Invoke() == false)
+            {
+                Cancel();
+                return;
+            }
+
+            _pendingLongPress = false;
+            if (_pendingPointer is not null)
+            {
+                try { _captureEl.CapturePointer(_pendingPointer); } catch { /* ignore */ }
+            }
+            BeginDrag(_srcId, _srcIsAdd, _lastPt);
         };
+    }
+
+    private void StopLongPressTimer()
+    {
+        _pendingLongPress = false;
+        try { _longPressTimer?.Stop(); } catch { /* ignore */ }
     }
 
     private void BeginDrag(string itemId, bool isAdd, ReorderPoint cur)
@@ -176,7 +264,6 @@ internal sealed class CanvasReorderController
         _lastHit = ReorderHitDecision.None;
         _stickySlotHit = ReorderHitDecision.None;
 
-        // Clear any leftover animations before snapshotting resting bounds.
         StopAndResetSiblingTransforms();
         SnapshotRestingTargets();
 
@@ -198,10 +285,10 @@ internal sealed class CanvasReorderController
 
             var ghost = BuildGhost(itemId);
             _ghostW = ghost.DesiredSize.Width > 0 ? ghost.DesiredSize.Width : 160;
-            _ghostH = ghost.DesiredSize.Height > 0 ? ghost.DesiredSize.Height : 38;
+            _ghostH = ghost.DesiredSize.Height > 0 ? ghost.DesiredSize.Height : 44;
             _grabOffsetX = _ghostW * 0.5;
             _grabOffsetY = _ghostH * 0.5;
-            MountFloatingVisual(ghost, cur);
+            MountFloatingVisual(ghost, cur, startScale: 0.92f);
         }
     }
 
@@ -210,7 +297,6 @@ internal sealed class CanvasReorderController
         try
         {
             var rtb = new RenderTargetBitmap();
-            // Capture BEFORE hiding the source slot so the image has full real tile pixels.
             await rtb.RenderAsync(target);
 
             if (seq != _dragSeq || !_dragActive || _settling)
@@ -226,7 +312,7 @@ internal sealed class CanvasReorderController
             };
 
             target.Opacity = 0.0;
-            MountFloatingVisualAt(img, fallbackCur.X - _grabOffsetX, fallbackCur.Y - _grabOffsetY);
+            MountFloatingVisualAt(img, _lastPt.X - _grabOffsetX, _lastPt.Y - _grabOffsetY, startScale: 1.0f);
         }
         catch
         {
@@ -234,31 +320,46 @@ internal sealed class CanvasReorderController
             {
                 target.Opacity = 0.20;
                 var fallback = BuildGhost(itemId);
-                MountFloatingVisual(fallback, fallbackCur);
+                _ghostW = fallback.DesiredSize.Width > 0 ? fallback.DesiredSize.Width : 160;
+                _ghostH = fallback.DesiredSize.Height > 0 ? fallback.DesiredSize.Height : 44;
+                _grabOffsetX = _ghostW * 0.5;
+                _grabOffsetY = _ghostH * 0.5;
+                MountFloatingVisual(fallback, fallbackCur, startScale: 0.92f);
             }
         }
     }
 
-    private void MountFloatingVisual(FrameworkElement visual, ReorderPoint cur) =>
-        MountFloatingVisualAt(visual, cur.X - _grabOffsetX, cur.Y - _grabOffsetY);
+    private void MountFloatingVisual(FrameworkElement visual, ReorderPoint cur, float startScale) =>
+        MountFloatingVisualAt(visual, cur.X - _grabOffsetX, cur.Y - _grabOffsetY, startScale);
 
-    private void MountFloatingVisualAt(FrameworkElement visual, double left, double top)
+    private void MountFloatingVisualAt(FrameworkElement visual, double left, double top, float startScale)
     {
         visual.Opacity = 0.96;
-        visual.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-        visual.RenderTransform = new ScaleTransform { ScaleX = LiftScale, ScaleY = LiftScale };
         visual.IsHitTestVisible = false;
-        Canvas.SetLeft(visual, left);
-        Canvas.SetTop(visual, top);
+        Canvas.SetLeft(visual, 0);
+        Canvas.SetTop(visual, 0);
+
+        ElementCompositionPreview.SetIsTranslationEnabled(visual, true);
+        var vis = ElementCompositionPreview.GetElementVisual(visual);
+        vis.CenterPoint = new Vector3((float)(_ghostW * 0.5), (float)(_ghostH * 0.5), 0f);
+        vis.Properties.InsertVector3("Translation", new Vector3((float)left, (float)top, 0f));
+        vis.Scale = new Vector3(startScale, startScale, 1f);
+
         _floatingVisual = visual;
         OverlayCanvas.Children.Add(visual);
+
+        var c = vis.Compositor;
+        var lift = c.CreateVector3KeyFrameAnimation();
+        lift.InsertKeyFrame(1f, new Vector3(LiftScale, LiftScale, 1f), c.CreateCubicBezierEasingFunction(new Vector2(0f, 0f), new Vector2(0f, 1f)));
+        lift.Duration = TimeSpan.FromMilliseconds(LiftDurationMs);
+        vis.StartAnimation("Scale", lift);
     }
 
     private void PositionFloatingVisual(ReorderPoint cur)
     {
         if (_floatingVisual is null) return;
-        Canvas.SetLeft(_floatingVisual, cur.X - _grabOffsetX);
-        Canvas.SetTop(_floatingVisual, cur.Y - _grabOffsetY);
+        var vis = ElementCompositionPreview.GetElementVisual(_floatingVisual);
+        vis.Properties.InsertVector3("Translation", new Vector3((float)(cur.X - _grabOffsetX), (float)(cur.Y - _grabOffsetY), 0f));
     }
 
     private (double Left, double Top) ComputeSettlePosition(
@@ -267,15 +368,12 @@ internal sealed class CanvasReorderController
         IReadOnlyList<CanvasReorderTarget> restTargets,
         ReorderTargetSlot[] restSlots)
     {
-        int n = restTargets.Count;
-        var ids = restTargets.Select(t => t.Id).ToList();
-        int srcIdx = ids.FindIndex(id => string.Equals(id, srcId, StringComparison.OrdinalIgnoreCase));
-        // Always clear pending dwell timer on drag finish/cancel.
         StopDwellTimer();
 
+        var ids = restTargets.Select(t => t.Id).ToList();
+        int srcIdx = ids.FindIndex(id => string.Equals(id, srcId, StringComparison.OrdinalIgnoreCase));
         if (srcIdx < 0) return (0, 0);
 
-        // Use the EXACT same TryApplyDrop + SimulateLayout math so the tile glides to its true pixel position.
         var previewIds = new List<string>(ids);
         CanvasReorderEngine.TryApplyDrop(previewIds, srcId, isAdd: false, hit, minRemainingCount: 1);
         var sim = SimulateLayout(previewIds, restTargets, restSlots);
@@ -291,46 +389,31 @@ internal sealed class CanvasReorderController
         LastDragEndedTick = Environment.TickCount64;
         ApplyHoverVisuals?.Invoke(ReorderHitDecision.None);
 
-        double fromLeft = Canvas.GetLeft(floating);
-        double fromTop = Canvas.GetTop(floating);
+        var vis = ElementCompositionPreview.GetElementVisual(floating);
+        var c = vis.Compositor;
 
-        var scale = floating.RenderTransform as ScaleTransform ?? new ScaleTransform { ScaleX = LiftScale, ScaleY = LiftScale };
-        floating.RenderTransform = scale;
+        var batch = c.CreateScopedBatch(CompositionBatchTypes.Animation);
+        _settleBatch = batch;
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = new Duration(TimeSpan.FromMilliseconds(SettleDurationMs));
+        var spring = c.CreateSpringVector3Animation();
+        spring.DampingRatio = 0.85f;
+        spring.Period = TimeSpan.FromMilliseconds(40);
+        spring.FinalValue = new Vector3((float)toLeft, (float)toTop, 0f);
+        vis.StartAnimation("Translation", spring);
 
-        var sb = new Storyboard();
-        var animLeft = new DoubleAnimation { From = fromLeft, To = toLeft, Duration = dur, EasingFunction = ease, EnableDependentAnimation = true };
-        Storyboard.SetTarget(animLeft, floating);
-        Storyboard.SetTargetProperty(animLeft, "(Canvas.Left)");
-        sb.Children.Add(animLeft);
+        var scaleAnim = c.CreateVector3KeyFrameAnimation();
+        scaleAnim.InsertKeyFrame(1f, new Vector3(1f, 1f, 1f), c.CreateCubicBezierEasingFunction(new Vector2(0f, 0f), new Vector2(0f, 1f)));
+        scaleAnim.Duration = TimeSpan.FromMilliseconds(SettleDurationMs);
+        vis.StartAnimation("Scale", scaleAnim);
 
-        var animTop = new DoubleAnimation { From = fromTop, To = toTop, Duration = dur, EasingFunction = ease, EnableDependentAnimation = true };
-        Storyboard.SetTarget(animTop, floating);
-        Storyboard.SetTargetProperty(animTop, "(Canvas.Top)");
-        sb.Children.Add(animTop);
-
-        AddAnim(sb, scale, "ScaleX", 1.0, dur, ease);
-        AddAnim(sb, scale, "ScaleY", 1.0, dur, ease);
-
-        _settleSb = sb;
-        sb.Completed += (_, _) =>
+        batch.End();
+        batch.Completed += (_, _) =>
         {
             if (seq != _dragSeq) return;
-            _settleSb = null;
+            _settleBatch = null;
             _settling = false;
             onDone();
         };
-        sb.Begin();
-    }
-
-    private static void AddAnim(Storyboard sb, DependencyObject target, string property, double to, Duration dur, EasingFunctionBase ease)
-    {
-        var anim = new DoubleAnimation { To = to, Duration = dur, EasingFunction = ease };
-        Storyboard.SetTarget(anim, target);
-        Storyboard.SetTargetProperty(anim, property);
-        sb.Children.Add(anim);
     }
 
     public ReorderRect GetBoundsInOverlay(FrameworkElement el)
@@ -342,11 +425,9 @@ internal sealed class CanvasReorderController
     public void Cancel()
     {
         ++_dragSeq;
-        if (_settleSb is not null)
-        {
-            try { _settleSb.Stop(); } catch { /* ignore */ }
-            _settleSb = null;
-        }
+        StopLongPressTimer();
+        _pendingPointer = null;
+        _settleBatch = null;
         if (_captureEl is not null)
         {
             var el = _captureEl;
@@ -371,7 +452,8 @@ internal sealed class CanvasReorderController
             OverlayCanvas.Children.Remove(_floatingVisual);
             _floatingVisual = null;
         }
-        if (_dragActive || _settling)
+        bool wasDragOrSettle = _dragActive || _settling;
+        if (wasDragOrSettle)
             LastDragEndedTick = Environment.TickCount64;
 
         _restTargets = null;
@@ -383,6 +465,8 @@ internal sealed class CanvasReorderController
         _lastHit = ReorderHitDecision.None;
         _stickySlotHit = ReorderHitDecision.None;
         ApplyHoverVisuals?.Invoke(ReorderHitDecision.None);
+        if (wasDragOrSettle)
+            OnDragEnded?.Invoke();
     }
 
     private void SnapshotRestingTargets()
@@ -398,6 +482,20 @@ internal sealed class CanvasReorderController
         _restSlots = slots;
     }
 
+    private static bool IsCursorInsideSourceSlot(
+        ReorderPoint cursor,
+        string srcId,
+        ReorderTargetSlot[] slots,
+        double paddingDip)
+    {
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (string.Equals(slots[i].Id, srcId, StringComparison.OrdinalIgnoreCase))
+                return slots[i].Bounds.Inflate(paddingDip).Contains(cursor);
+        }
+        return false;
+    }
+
     private void UpdateHitTest(ReorderPoint cursor)
     {
         if (_srcId is null) return;
@@ -406,13 +504,24 @@ internal sealed class CanvasReorderController
         if (GetRemoveZone?.Invoke() is { } remEl)
             removeRect = GetBoundsInOverlay(remEl);
 
+        ReorderRect? viewportRect = null;
+        if (GetViewportClipElement?.Invoke() is { } vpEl)
+            viewportRect = GetBoundsInOverlay(vpEl);
+
         ReorderRect? targetsContainerRect = null;
         if (GetTargetsContainer?.Invoke() is { } containerEl)
-            targetsContainerRect = GetBoundsInOverlay(containerEl);
+            targetsContainerRect = IntersectRects(GetBoundsInOverlay(containerEl), viewportRect);
 
         ReorderRect? tailRect = null;
         if (GetTailZone?.Invoke() is { } tailEl)
-            tailRect = GetBoundsInOverlay(tailEl);
+            tailRect = IntersectRects(GetBoundsInOverlay(tailEl), viewportRect);
+
+        // If the cursor is outside the visible scroll viewport (except remove zone), ignore scrolled-off targets.
+        if (viewportRect is { } vp && !vp.Contains(cursor) && (removeRect is not { } rz || !rz.Contains(cursor)))
+        {
+            StopDwellTimer();
+            return;
+        }
 
         if (_restSlots is null)
             SnapshotRestingTargets();
@@ -427,15 +536,17 @@ internal sealed class CanvasReorderController
             TargetPaddingDip,
             targetsContainerRect);
 
-        // Sticky nearest-slot hysteresis: NEVER slam siblings back to (0, 0) when crossing a gap or old slot!
+        // Sticky nearest-slot hysteresis over gaps, BUT cancel stale dwell timers when returning over the source slot!
         if (nextHit.Kind == ReorderHitKind.None)
+        {
+            if (!_srcIsAdd && _restSlots is not null && IsCursorInsideSourceSlot(cursor, _srcId, _restSlots, TargetPaddingDip))
+                StopDwellTimer();
             return;
+        }
 
         if (nextHit == _lastHit)
             return;
 
-        // Instant visual feedback for remove-zone highlight, but debounce sibling pushes
-        // so sweeping quickly across the panel never causes jittery dance movements.
         if (nextHit.Kind == ReorderHitKind.RemoveZone)
         {
             StopDwellTimer();
@@ -500,7 +611,6 @@ internal sealed class CanvasReorderController
             return;
         }
 
-        // Simulate the REAL vertical + 3-column grid layout so NO element can EVER overlap another!
         var previewIds = new List<string>(ids);
         if (!CanvasReorderEngine.TryApplyDrop(previewIds, _srcId, _srcIsAdd, hit, minRemainingCount: 1))
             return;
@@ -525,12 +635,7 @@ internal sealed class CanvasReorderController
         }
     }
 
-    /// <summary>
-    /// Simulates Quick Settings' actual layout flow (consecutive compact toggles in 3-column rows,
-    /// full-width modules stacked vertically) using the measured resting heights and spacing.
-    /// Guarantees zero overlap when moving any tile above/below any slider or mode selector.
-    /// </summary>
-    private static Dictionary<string, (double X, double Y)> SimulateLayout(
+    private Dictionary<string, (double X, double Y)> SimulateLayout(
         IReadOnlyList<string> orderedIds,
         IReadOnlyList<CanvasReorderTarget> restTargets,
         ReorderTargetSlot[] restSlots)
@@ -543,6 +648,7 @@ internal sealed class CanvasReorderController
         double minY = double.MaxValue;
         double colW = 0;
         double compactH = 0;
+        double fullW = 0;
 
         for (int i = 0; i < restTargets.Count; i++)
         {
@@ -554,13 +660,24 @@ internal sealed class CanvasReorderController
             if (t.SplitHorizontally)
             {
                 if (colW <= 0) colW = b.Width;
-                if (compactH <= 0) compactH = b.Height;
+                if (b.Height > compactH) compactH = b.Height;
+            }
+            else if (b.Width > fullW)
+            {
+                fullW = b.Width;
             }
         }
 
-        const double colGap = 10;
-        const double rowGap = 10;
-        const double sectionGap = 12;
+        // Reserve real space for incoming drawer items (_srcIsAdd == true) so siblings slide aside cleanly.
+        if (_srcIsAdd && _srcId is not null && !meta.ContainsKey(_srcId))
+        {
+            var (addCompact, addH) = GetAddItemSize?.Invoke(_srcId) ?? (true, compactH > 0 ? compactH : 84.0);
+            if (addCompact && colW <= 0)
+                colW = fullW > 0 ? Math.Max(60, (fullW - ColGapDip * 2) / 3.0) : 96.0;
+            if (addCompact && addH > compactH)
+                compactH = addH;
+            meta[_srcId] = (addCompact, addCompact ? colW : fullW, addH);
+        }
 
         // Homepage Bento fallback: all targets are vertical non-compact cards
         bool anyCompact = meta.Values.Any(m => m.IsCompact);
@@ -571,7 +688,7 @@ internal sealed class CanvasReorderController
             {
                 if (!meta.TryGetValue(id, out var m)) continue;
                 result[id] = (minX, y);
-                y += m.H + sectionGap;
+                y += m.H + SectionGapDip;
             }
             return result;
         }
@@ -595,10 +712,10 @@ internal sealed class CanvasReorderController
                 else if (col >= 3)
                 {
                     col = 0;
-                    curY += compactH + rowGap;
+                    curY += compactH + RowGapDip;
                 }
 
-                double x = minX + col * (colW + colGap);
+                double x = minX + col * (colW + ColGapDip);
                 result[id] = (x, curY);
                 col++;
             }
@@ -606,68 +723,58 @@ internal sealed class CanvasReorderController
             {
                 if (inToggleGrid)
                 {
-                    curY += compactH + sectionGap;
+                    curY += compactH + SectionGapDip;
                     inToggleGrid = false;
                     col = 0;
                 }
                 result[id] = (minX, curY);
-                curY += m.H + sectionGap;
+                curY += m.H + SectionGapDip;
             }
         }
 
         return result;
     }
 
+    private static ReorderRect IntersectRects(ReorderRect a, ReorderRect? b)
+    {
+        if (b is not { } clip) return a;
+        double left = Math.Max(a.X, clip.X);
+        double top = Math.Max(a.Y, clip.Y);
+        double right = Math.Min(a.Right, clip.Right);
+        double bottom = Math.Min(a.Bottom, clip.Bottom);
+        return right > left && bottom > top
+            ? new ReorderRect(left, top, right - left, bottom - top)
+            : new ReorderRect(0, 0, 0, 0);
+    }
+
     private void AnimateElementOffset(FrameworkElement el, double toX, double toY)
     {
-        if (el.RenderTransform is not TranslateTransform tt)
-        {
-            tt = new TranslateTransform();
-            el.RenderTransform = tt;
-        }
+        ElementCompositionPreview.SetIsTranslationEnabled(el, true);
+        var vis = ElementCompositionPreview.GetElementVisual(el);
+        var c = vis.Compositor;
 
-        if (_activeAnims.TryGetValue(el, out var prev))
-        {
-            prev.Stop();
-            _activeAnims.Remove(el);
-        }
+        if (!_animatedSiblingVisuals.Contains(vis))
+            _animatedSiblingVisuals.Add(vis);
 
-        if (Math.Abs(tt.X - toX) < 0.5 && Math.Abs(tt.Y - toY) < 0.5)
-        {
-            tt.X = toX;
-            tt.Y = toY;
-            return;
-        }
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = new Duration(TimeSpan.FromMilliseconds(PushDurationMs));
-        var sb = new Storyboard();
-        AddAnim(sb, tt, "X", toX, dur, ease);
-        AddAnim(sb, tt, "Y", toY, dur, ease);
-        _activeAnims[el] = sb;
-        sb.Begin();
+        var spring = c.CreateSpringVector3Animation();
+        spring.DampingRatio = 0.78f;
+        spring.Period = TimeSpan.FromMilliseconds(45);
+        spring.FinalValue = new Vector3((float)toX, (float)toY, 0f);
+        vis.StartAnimation("Translation", spring);
     }
 
     private void StopAndResetSiblingTransforms()
     {
-        // Always Stop() every Storyboard FIRST so FillBehavior.HoldEnd never overrides tt.X/Y = 0.
-        foreach (var kv in _activeAnims)
+        for (int i = 0; i < _animatedSiblingVisuals.Count; i++)
         {
-            try { kv.Value.Stop(); } catch { /* ignore */ }
-        }
-        _activeAnims.Clear();
-
-        if (_restTargets is not null)
-        {
-            foreach (var t in _restTargets)
+            var vis = _animatedSiblingVisuals[i];
+            try
             {
-                var moveEl = t.VisualElement ?? t.BoundsElement;
-                if (moveEl.RenderTransform is TranslateTransform tt)
-                {
-                    tt.X = 0;
-                    tt.Y = 0;
-                }
+                vis.StopAnimation("Translation");
+                vis.Properties.InsertVector3("Translation", Vector3.Zero);
             }
+            catch { /* ignore */ }
         }
+        _animatedSiblingVisuals.Clear();
     }
 }

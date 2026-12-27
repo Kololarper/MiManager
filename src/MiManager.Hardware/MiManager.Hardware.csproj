@@ -7,7 +7,7 @@
     <AssemblyName>MiHardwareService</AssemblyName>
     <AssemblyTitle>Mi Hardware Service</AssemblyTitle>
     <Product>Mi Manager</Product>
-    <Version>0.9.1</Version>
+    <Version>0.10.0</Version>
     <ApplicationIcon>Assets\mi-hardware-service.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>

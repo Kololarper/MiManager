@@ -1,9 +1,11 @@
 using Microsoft.UI;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.System;
 using XiControl.Config;
 using XiControl.Contracts;
 using XiControl.Localization;
@@ -18,6 +20,7 @@ public sealed class CurveEditorControl : UserControl
 {
     private const int Samples = 64;
     private const double HitRadius = 11;
+    private const double LuxStep = 0.1;
     private const double PadL = 42, PadR = 18, PadT = 16, PadB = 28;
     private static readonly float[] Decades = [1, 10, 100, 1000, 10_000];
     private static readonly int[] Percents = [0, 50, 100];
@@ -26,6 +29,7 @@ public sealed class CurveEditorControl : UserControl
     private HardwareConfigSnapshot _config;
     private float _currentLux;
     private readonly Action<bool, IReadOnlyList<BrightnessPoint>> _onCommitCurve;
+    private readonly Func<bool>? _isAcOnline;
     private readonly Canvas _canvas;
     private readonly Border _container;
 
@@ -46,17 +50,20 @@ public sealed class CurveEditorControl : UserControl
         HardwareConfigSnapshot config,
         float initialLux,
         bool ac,
-        Action<bool, IReadOnlyList<BrightnessPoint>> onCommitCurve)
+        Action<bool, IReadOnlyList<BrightnessPoint>> onCommitCurve,
+        Func<bool>? isAcOnline = null)
     {
         _config = config;
         _currentLux = initialLux;
         _ac = ac;
         _onCommitCurve = onCommitCurve;
+        _isAcOnline = isAcOnline;
         _pts = [.. CurveFor(config, ac).Select(p => p.ToModel())];
 
         Height = 200;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         IsTabStop = true;
+        UseSystemFocusVisuals = true;
 
         _canvas = new Canvas
         {
@@ -76,10 +83,15 @@ public sealed class CurveEditorControl : UserControl
 
         SizeChanged += (_, _) => Redraw();
         ActualThemeChanged += (_, _) => Redraw();
+        GotFocus += (_, _) => Redraw();
+        LostFocus += (_, _) => Redraw();
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
         PointerReleased += OnPointerReleased;
+        PointerExited += (_, _) => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
         RightTapped += OnRightTapped;
+        KeyDown += OnKeyDown;
+        KeyUp += OnKeyUp;
     }
 
     private static System.Collections.Immutable.ImmutableArray<BrightnessCurvePointDto> CurveFor(HardwareConfigSnapshot cfg, bool ac) =>
@@ -224,8 +236,13 @@ public sealed class CurveEditorControl : UserControl
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_dragIdx < 0) return;
         var pos = e.GetCurrentPoint(_canvas).Position;
+        if (_dragIdx < 0)
+        {
+            ProtectedCursor = InputSystemCursor.Create(
+                HitTest(pos) >= 0 ? InputSystemCursorShape.SizeAll : InputSystemCursorShape.Arrow);
+            return;
+        }
         _pts = CurveEdit.Move(_pts, _dragIdx, LuxAt(pos.X), PercentAt(pos.Y), Gap);
         _dirty = true;
         Redraw();
@@ -256,6 +273,79 @@ public sealed class CurveEditorControl : UserControl
             Redraw();
             e.Handled = true;
         }
+    }
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_pts.Count == 0) return;
+        if (_selectedIdx < 0 || _selectedIdx >= _pts.Count) _selectedIdx = 0;
+
+        bool ctrl = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+        bool shift = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+
+        switch (e.Key)
+        {
+            case VirtualKey.Left when ctrl:
+                NudgeSelected(-LuxStep, 0);
+                break;
+            case VirtualKey.Right when ctrl:
+                NudgeSelected(LuxStep, 0);
+                break;
+            case VirtualKey.Left:
+                _selectedIdx = Math.Max(0, _selectedIdx - 1);
+                break;
+            case VirtualKey.Right:
+                _selectedIdx = Math.Min(_pts.Count - 1, _selectedIdx + 1);
+                break;
+            case VirtualKey.Up:
+                NudgeSelected(0, shift ? 5 : 1);
+                break;
+            case VirtualKey.Down:
+                NudgeSelected(0, shift ? -5 : -1);
+                break;
+            case VirtualKey.Delete:
+                if (CurveEdit.Remove(_pts, _selectedIdx) is { } left)
+                {
+                    _pts = left;
+                    _selectedIdx = Math.Min(_selectedIdx, _pts.Count - 1);
+                    Commit();
+                }
+                break;
+            case VirtualKey.Insert:
+                InsertBesideSelected();
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+        Redraw();
+    }
+
+    private void OnKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        if (_dirty) Commit();
+    }
+
+    private void NudgeSelected(double dLog, int dPercent)
+    {
+        var p = _pts[_selectedIdx];
+        float lux = dLog == 0 ? p.Lux : (float)Math.Max(0, Math.Pow(10, Math.Log10(1 + p.Lux) + dLog) - 1);
+        _pts = CurveEdit.Move(_pts, _selectedIdx, lux, p.Percent + dPercent, Gap);
+        _dirty = true;
+    }
+
+    private void InsertBesideSelected()
+    {
+        int next = _selectedIdx < _pts.Count - 1 ? _selectedIdx + 1 : _selectedIdx - 1;
+        if (next < 0) return;
+        double mid = (Math.Log10(1 + _pts[_selectedIdx].Lux) + Math.Log10(1 + _pts[next].Lux)) / 2;
+        float lux = (float)Math.Max(0, Math.Pow(10, mid) - 1);
+        int predicted = new BrightnessCurve([.. _pts]).Predict(lux);
+        if (CurveEdit.Add(_pts, lux, predicted, Gap) is not { } grown) return;
+        _pts = grown;
+        _selectedIdx = _pts.FindIndex(p => Math.Abs(p.Lux - lux) < 0.05f);
+        Commit();
     }
 
     private void Commit()
@@ -364,28 +454,90 @@ public sealed class CurveEditorControl : UserControl
         if (_pts.Count >= 2)
             DrawCurvePolyline(new BrightnessCurve([.. _pts]), new SolidColorBrush(activeColor), 2.4);
 
+        // Top-left legend matching upstream (swatch + AC/Battery label)
+        var legendSwatch = new Border
+        {
+            Width = 12,
+            Height = 3,
+            CornerRadius = new CornerRadius(1.5),
+            Background = new SolidColorBrush(activeColor),
+        };
+        Canvas.SetLeft(legendSwatch, plot.Left + 8);
+        Canvas.SetTop(legendSwatch, plot.Top + 7);
+        _canvas.Children.Add(legendSwatch);
+
+        var legendText = new TextBlock
+        {
+            Text = Loc.T(_ac ? "settings.bright.curve.ac" : "settings.bright.curve.battery"),
+            FontSize = 11,
+            Foreground = labelBrush,
+        };
+        Canvas.SetLeft(legendText, plot.Left + 25);
+        Canvas.SetTop(legendText, plot.Top + 1);
+        _canvas.Children.Add(legendText);
+
         if (!float.IsNaN(curLux) && curLux >= 0)
         {
             double lx = _lastDrawnLuxX;
+            var luxLineColor = dark
+                ? Windows.UI.Color.FromArgb(180, 52, 199, 89)
+                : Windows.UI.Color.FromArgb(200, 15, 123, 15);
             _canvas.Children.Add(new Line
             {
                 X1 = lx, Y1 = plot.Top, X2 = lx, Y2 = plot.Bottom,
-                Stroke = new SolidColorBrush(dark
-                    ? Windows.UI.Color.FromArgb(180, 52, 199, 89)
-                    : Windows.UI.Color.FromArgb(200, 15, 123, 15)),
+                Stroke = new SolidColorBrush(luxLineColor),
                 StrokeThickness = 1.5,
                 StrokeDashArray = [3, 2],
             });
+
+            // Live predicted-brightness marker dot on the active curve (when editing the active power source)
+            bool showDot = _pts.Count >= 2 && (_isAcOnline is null || _isAcOnline() == _ac);
+            if (showDot)
+            {
+                int cap = _config.BrightnessCapEnabled
+                    ? Math.Clamp(_ac ? _config.BrightnessCapAc : _config.BrightnessCapBattery, 10, 100)
+                    : 100;
+                int predicted = Math.Min(new BrightnessCurve([.. _pts]).Predict(curLux), cap);
+                double my = ToY(predicted);
+                var marker = new Ellipse
+                {
+                    Width = 8,
+                    Height = 8,
+                    Fill = new SolidColorBrush(dark ? Colors.White : Windows.UI.Color.FromArgb(255, 24, 24, 28)),
+                    Stroke = new SolidColorBrush(luxLineColor),
+                    StrokeThickness = 1.5,
+                };
+                Canvas.SetLeft(marker, lx - 4);
+                Canvas.SetTop(marker, my - 4);
+                _canvas.Children.Add(marker);
+            }
         }
 
         var activeBrush = new SolidColorBrush(activeColor);
-        var ringBrush = new SolidColorBrush(dark ? Colors.White : Colors.White);
+        var ringBrush = new SolidColorBrush(Colors.White);
+        bool isFocused = FocusState != FocusState.Unfocused;
         for (int i = 0; i < _pts.Count; i++)
         {
             double px = ToX(_pts[i].Lux);
             double py = ToY(_pts[i].Percent);
             bool sel = i == _selectedIdx || i == _dragIdx;
             double r = sel ? 6.5 : 5.2;
+
+            if (i == _selectedIdx && isFocused)
+            {
+                double fr = r + 3.5;
+                var focusRing = new Ellipse
+                {
+                    Width = fr * 2,
+                    Height = fr * 2,
+                    Stroke = new SolidColorBrush(dark ? Colors.White : Windows.UI.Color.FromArgb(255, 32, 32, 36)),
+                    StrokeThickness = 1.2,
+                };
+                Canvas.SetLeft(focusRing, px - fr);
+                Canvas.SetTop(focusRing, py - fr);
+                _canvas.Children.Add(focusRing);
+            }
+
             var dot = new Ellipse
             {
                 Width = r * 2,

@@ -208,6 +208,28 @@ public sealed class InstallOrchestrator
         }
     }
 
+    public ConfigCompatibilityReport CheckConfigCompatibility(string? targetDirectory, UserSessionContext user)
+    {
+        var manifest = _payload.LoadManifest();
+        var detected = DetectInstallation(targetDirectory, user);
+        string? installDir = !string.IsNullOrWhiteSpace(targetDirectory)
+            ? targetDirectory
+            : detected.InstallDirectory;
+
+        var appDataReport = ConfigCompatibilityInspector.Inspect(user.MiManagerDataDir, detected.Version, manifest);
+        if (appDataReport.RequiresCleanInstall)
+            return appDataReport;
+
+        if (!string.IsNullOrWhiteSpace(installDir) && IsPortableConfigPresent(installDir))
+        {
+            var portableReport = ConfigCompatibilityInspector.Inspect(installDir, detected.Version, manifest);
+            if (portableReport.RequiresCleanInstall)
+                return portableReport;
+        }
+
+        return appDataReport;
+    }
+
     public async Task<InstallerResult> InstallAsync(
         InstallOptions options,
         IProgress<InstallerProgress>? progress = null,
@@ -215,6 +237,7 @@ public sealed class InstallOrchestrator
     {
         bool rebootRequired = false;
         bool isFreshInstall = false;
+        var warnings = new List<string>();
         string? targetDir = null;
         var newlyCreatedDirs = new List<string>();
         var partialExtractedFiles = new List<string>();
@@ -301,6 +324,25 @@ public sealed class InstallOrchestrator
             progress?.Report(new InstallerProgress("Stopping running instances...", "Checking for running Mi Manager processes...", 35));
             await _procs.StopRunningAppProcessesAsync(ShutdownReason.Update, options.User, ct).ConfigureAwait(false);
 
+            // If user accepted clean install due to incompatible/corrupt/old config, back up and clear user config files
+            // while keeping system-recovery.json and energy-saver-recovery.json protected.
+            if (options.CleanUserConfig)
+            {
+                progress?.Report(new InstallerProgress("Backing up old settings...", "Preparing clean default configuration...", 38));
+                var (appBackup, appRemoved) = ConfigCompatibilityInspector.BackupAndResetConfigs(
+                    options.User.MiManagerDataDir, existing.Version, _log);
+                if (appRemoved > 0 && appBackup is not null)
+                    warnings.Add($"Previous settings were incompatible and backed up to '{appBackup}'. Fresh defaults will be created on next launch.");
+
+                if (IsPortableConfigPresent(targetDir))
+                {
+                    var (portBackup, portRemoved) = ConfigCompatibilityInspector.BackupAndResetConfigs(
+                        targetDir, existing.Version, _log);
+                    if (portRemoved > 0 && portBackup is not null)
+                        warnings.Add($"Previous portable settings were backed up to '{portBackup}'.");
+                }
+            }
+
             // Track directory creation and existing files for clean rollback if fresh install aborts
             RecordDirectoryBaseline(targetDir, newlyCreatedDirs, preExistingFiles);
 
@@ -381,7 +423,8 @@ public sealed class InstallOrchestrator
                 rebootRequired ? "Installation complete (restart required)" : "Mi Manager installed",
                 msg,
                 installedPath: targetDir,
-                rebootRequired: rebootRequired);
+                rebootRequired: rebootRequired,
+                warnings: warnings);
         }
         catch (Exception ex)
         {

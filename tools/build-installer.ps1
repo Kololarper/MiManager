@@ -40,7 +40,7 @@ try {
     }
 
     $appVersion = (Get-Item $exePath).VersionInfo.ProductVersion
-    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.9.1' }
+    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.10.0' }
 
     Write-Host '[2/5] Packing payload.zip (excluding *.pdb)...' -ForegroundColor Cyan
     if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
@@ -81,6 +81,8 @@ try {
         productName            = 'Mi Manager'
         publisher              = 'Mi Manager Contributors (based on Oksion/XiControl)'
         appVersion             = $appVersion
+        minUpgradeFromVersion  = '0.4.0'
+        supportedConfigSchemaVersion = 1
         payloadFileName        = 'payload.zip'
         payloadSha256          = $payloadHash
         payloadUncompressedBytes = $uncompressedBytes

@@ -10,15 +10,15 @@
             x:Name="RootBorder"
             Padding="0"
             HorizontalAlignment="Stretch"
-            VerticalAlignment="Stretch"
+            VerticalAlignment="Bottom"
             UseLayoutRounding="True"
             Background="Transparent"
             BorderThickness="1"
             CornerRadius="8">
 
-            <Grid RowDefinitions="*,Auto">
-                <!-- Row 0: Dual Pre-Prepared Layers (Normal View anchored to bottom + Edit View) -->
-                <Grid x:Name="ContentViewport" Grid.Row="0">
+            <Grid>
+                <!-- Content Viewport sits strictly above the locked 48px footer well -->
+                <Grid x:Name="ContentViewport" Margin="0,0,0,48">
                     <ScrollViewer
                         x:Name="NormalScroller"
                         VerticalAlignment="Bottom"
@@ -34,56 +34,82 @@
                     </ScrollViewer>
 
                     <Grid
-                        x:Name="EditLayerRoot"
+                        x:Name="SubPageLayerRoot"
                         RowDefinitions="Auto,*"
                         Visibility="Collapsed"
-                        Opacity="0"
+                        Opacity="1"
                         IsHitTestVisible="False">
                         <Border
-                            x:Name="EditHeaderBorder"
+                            x:Name="SubPageHeaderBorder"
                             Grid.Row="0"
-                            Padding="18,11,14,10"
+                            Padding="12,10,16,10"
                             BorderThickness="0,0,0,1">
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                <Button
+                                    x:Name="SubPageBackButton"
+                                    Width="32"
+                                    Height="32"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    CornerRadius="6"
+                                    VerticalAlignment="Center"
+                                    Click="OnSubPageBackClicked">
+                                    <FontIcon x:Name="SubPageBackIcon" Glyph="&#xE72B;" FontSize="13" />
+                                </Button>
                                 <TextBlock
-                                    x:Name="EditHeaderTitle"
-                                    FontSize="13"
+                                    x:Name="SubPageTitle"
+                                    Grid.Column="1"
+                                    FontFamily="Segoe UI Variable Text, Segoe UI"
+                                    FontSize="13.5"
                                     FontWeight="SemiBold"
                                     VerticalAlignment="Center"
                                     TextTrimming="CharacterEllipsis" />
-                                <Button
-                                    x:Name="ResetModulesButton"
-                                    Grid.Column="1"
-                                    Padding="10,4"
-                                    FontSize="12"
-                                    CornerRadius="6"
-                                    VerticalAlignment="Center"
-                                    Click="OnResetModulesClicked" />
-                                <Button
-                                    x:Name="DoneEditButton"
-                                    Grid.Column="2"
-                                    Padding="12,4"
-                                    FontSize="12"
-                                    CornerRadius="6"
-                                    FontWeight="SemiBold"
-                                    VerticalAlignment="Center"
-                                    Click="OnEditModulesClicked" />
                             </Grid>
                         </Border>
 
                         <ScrollViewer
-                            x:Name="EditScroller"
+                            x:Name="SubPageScroller"
                             Grid.Row="1"
-                            MaxHeight="540"
+                            MaxHeight="520"
+                            HorizontalScrollMode="Disabled"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                            <StackPanel
+                                x:Name="SubPageHost"
+                                Padding="18,12,18,16"
+                                Spacing="10"
+                                Background="Transparent" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <Grid
+                        x:Name="EditLayerRoot"
+                        Visibility="Collapsed"
+                        Opacity="1"
+                        IsHitTestVisible="False">
+                        <ScrollViewer
+                            x:Name="EditScroller"
+                            MaxHeight="580"
                             HorizontalScrollMode="Disabled"
                             HorizontalScrollBarVisibility="Disabled"
                             VerticalScrollBarVisibility="Auto">
                             <StackPanel x:Name="EditBodyStack">
-                                <StackPanel
-                                    x:Name="EditModulesHost"
-                                    Padding="18,14,18,14"
-                                    Spacing="12"
-                                    Background="Transparent" />
+                                <Grid>
+                                    <StackPanel
+                                        x:Name="EditModulesHost"
+                                        Padding="18,16,18,14"
+                                        Spacing="12"
+                                        Background="Transparent" />
+                                    <Border
+                                        x:Name="TailDropIndicator"
+                                        Height="2"
+                                        Margin="18,0,18,2"
+                                        CornerRadius="1"
+                                        VerticalAlignment="Bottom"
+                                        Opacity="0"
+                                        IsHitTestVisible="False" />
+                                </Grid>
 
                                 <Border
                                     x:Name="AvailableTrayBorder"
@@ -98,29 +124,57 @@
                 <!-- Permanent Stationary Windows 11 48px Footer Well -->
                 <Border
                     x:Name="FooterBar"
-                    Grid.Row="1"
                     Height="48"
-                    Padding="18,0,12,0"
+                    VerticalAlignment="Bottom"
+                    Padding="10,0,10,0"
                     BorderThickness="0,1,0,0"
                     CornerRadius="0,0,8,8">
-                    <Grid x:Name="StandardFooter" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <FontIcon
-                                x:Name="BatteryGlyph"
-                                Glyph="&#xE83F;"
-                                FontSize="15"
-                                VerticalAlignment="Center" />
-                            <TextBlock
-                                x:Name="BatteryStatusText"
-                                FontSize="12"
-                                VerticalAlignment="Center" />
-                        </StackPanel>
+                    <Grid x:Name="StandardFooter" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                        <Button
+                            x:Name="BatteryFooterButton"
+                            Padding="8,4,10,4"
+                            Height="32"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="6"
+                            Click="OnBatteryFooterClicked">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <FontIcon
+                                    x:Name="BatteryGlyph"
+                                    Glyph="&#xE83F;"
+                                    FontSize="15"
+                                    VerticalAlignment="Center" />
+                                <TextBlock
+                                    x:Name="BatteryStatusText"
+                                    FontFamily="Segoe UI Variable Text, Segoe UI"
+                                    FontSize="12"
+                                    TextTrimming="CharacterEllipsis"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button
+                            x:Name="ResetModulesButton"
+                            Grid.Column="1"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="6"
+                            Visibility="Collapsed"
+                            Click="OnResetModulesClicked">
+                            <FontIcon x:Name="ResetModulesIcon" Glyph="&#xE777;" FontSize="14" />
+                        </Button>
 
                         <Button
                             x:Name="EditModulesButton"
-                            Grid.Column="1"
-                            Width="34"
-                            Height="34"
+                            Grid.Column="2"
+                            Width="32"
+                            Height="32"
                             Padding="0"
                             VerticalAlignment="Center"
                             Background="Transparent"
@@ -132,9 +186,9 @@
 
                         <Button
                             x:Name="MonitorButton"
-                            Grid.Column="2"
-                            Width="34"
-                            Height="34"
+                            Grid.Column="3"
+                            Width="32"
+                            Height="32"
                             Padding="0"
                             VerticalAlignment="Center"
                             Background="Transparent"
@@ -146,9 +200,9 @@
 
                         <Button
                             x:Name="SettingsButton"
-                            Grid.Column="3"
-                            Width="34"
-                            Height="34"
+                            Grid.Column="4"
+                            Width="32"
+                            Height="32"
                             Padding="0"
                             VerticalAlignment="Center"
                             Background="Transparent"

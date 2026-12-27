@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
 using XiControl.Contracts;
 using XiControl.Extensions;
 using XiControl.Localization;
@@ -12,7 +13,7 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 
 internal static class TouchpadAndKeysPages
 {
-    public static UIElement BuildTouchpad(SettingsContext ctx, Action rebuild)
+    public static UIElement BuildTouchpad(SettingsContext ctx, Action rebuild, Window? ownerWindow = null)
     {
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
@@ -103,9 +104,9 @@ internal static class TouchpadAndKeysPages
         var levelSwitch = Win11Ui.Switch(cfg.TouchpadEdgeLevelOsd,
             on => _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(ShowLevelOsd: on)), cfg.TouchpadEdgeSlidersEnabled);
 
-        var modCombo = new ComboBox { MinWidth = 170, IsEnabled = cfg.TouchpadEdgeSlidersEnabled };
+        var modCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = cfg.TouchpadEdgeSlidersEnabled };
         string[] modKeys = ["none", "ctrl", "shift", "alt"];
-        string[] modLabels = ["None (Always on)", "Ctrl", "Shift", "Alt"];
+        string[] modLabels = [ForkLoc.T("ext.tp.edges.mod.none"), "Ctrl", "Shift", "Alt"];
         for (int i = 0; i < modLabels.Length; i++) modCombo.Items.Add(modLabels[i]);
         int curModIdx = Array.FindIndex(modKeys, k => string.Equals(k, cfg.TouchpadEdgeSliderModifier, StringComparison.OrdinalIgnoreCase));
         modCombo.SelectedIndex = curModIdx >= 0 ? curModIdx : 0;
@@ -118,72 +119,102 @@ internal static class TouchpadAndKeysPages
             _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Modifier: chosen));
         };
 
+        var edgeSubBrush = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush");
+        TextBlock MakeSubHeader(string text, double topMargin)
+        {
+            var tb = new TextBlock
+            {
+                Text = text,
+                FontSize = 11.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Margin = new Thickness(40, topMargin, 16, 2),
+            };
+            if (edgeSubBrush is not null) tb.Foreground = edgeSubBrush;
+            return tb;
+        }
+
         var edgeChildren = new List<UIElement>
         {
+            MakeSubHeader(ForkLoc.T("ext.tp.edges.sub.behavior"), 10),
             Win11Ui.ChildCard(
-                "Activation key",
-                "Require holding a key to slide. Restores the full touchpad for normal mousing and freezes the cursor while sliding (Ctrl/Shift avoid menu-bar focus).",
+                ForkLoc.T("ext.tp.edges.mod.title"),
+                ForkLoc.T("ext.tp.edges.mod.desc"),
                 modCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.size"), Loc.T("settings.touchpad.edges.size.desc"), widthCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.speed"), Loc.T("settings.touchpad.edges.speed.desc"), speedCombo),
             Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.swap"), Loc.T("settings.touchpad.edges.swap.desc"), swapSwitch),
-            Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.osd"), Loc.T("settings.touchpad.edges.osd.desc"), levelSwitch),
+            Win11Ui.ChildCard(ForkLoc.T("ext.tp.edges.osd"), ForkLoc.T("ext.tp.edges.osd.desc"), levelSwitch),
         };
+
+        ComboBox? slideStrengthCombo = null;
+        ComboBox? stepCombo = null;
+        ToggleSwitch? edgeHapticsSwitch = null;
 
         if (haptics is not null)
         {
             bool clicking = cfg.TouchpadEdgeSlidersEnabled && cfg.TouchpadEdgeHapticsEnabled;
             var slidePresets = TouchpadContractPresets.SlideStrengthPresets;
             int[] slideVals = slidePresets.Contains(haptics.SlideStrength) ? [.. slidePresets] : [.. slidePresets.Append(haptics.SlideStrength).Order()];
-            var slideStrengthCombo = BuildValueCombo(slideVals, haptics.SlideStrength,
+            slideStrengthCombo = BuildValueCombo(slideVals, haptics.SlideStrength,
                 v => slidePresets.Contains(v) ? Loc.T($"settings.touchpad.edges.haptics.strength.{v}") : Loc.T("settings.touchpad.pressure.custom", v),
                 v => _ = ctx.Backend.ExecuteAsync(new SetTouchpadHapticsCommand(SlideStrength: v)), clicking);
 
             var stepPresets = TouchpadContractPresets.EdgeHapticsStepMsPresets;
             int[] stepVals = stepPresets.Contains(cfg.TouchpadEdgeHapticsMs) ? [.. stepPresets] : [.. stepPresets.Append(cfg.TouchpadEdgeHapticsMs).Order()];
-            var stepCombo = BuildValueCombo(stepVals, cfg.TouchpadEdgeHapticsMs,
+            stepCombo = BuildValueCombo(stepVals, cfg.TouchpadEdgeHapticsMs,
                 v => stepPresets.Contains(v) ? Loc.T($"settings.touchpad.edges.haptics.step.{v}") : Loc.T("settings.touchpad.edges.haptics.step.custom", v),
                 v => _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(EdgeHapticsMs: v)), clicking);
 
-            edgeChildren.Add(Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.haptics"), Loc.T("settings.touchpad.edges.haptics.desc"),
-                Win11Ui.Switch(cfg.TouchpadEdgeHapticsEnabled, on =>
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(EdgeHaptics: on)).ConfigureAwait(false);
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                    });
-                }, cfg.TouchpadEdgeSlidersEnabled)));
-            edgeChildren.Add(Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.haptics.strength"), Loc.T("settings.touchpad.edges.haptics.strength.desc"), slideStrengthCombo));
-            edgeChildren.Add(Win11Ui.ChildCard(Loc.T("settings.touchpad.edges.haptics.step"), Loc.T("settings.touchpad.edges.haptics.step.desc"), stepCombo));
+            edgeChildren.Add(MakeSubHeader(ForkLoc.T("ext.tp.edges.sub.haptics"), 12));
+            edgeHapticsSwitch = Win11Ui.Switch(cfg.TouchpadEdgeHapticsEnabled, on =>
+            {
+                bool active = on && ctx.Store.Current.Config.TouchpadEdgeSlidersEnabled;
+                slideStrengthCombo.IsEnabled = active;
+                stepCombo.IsEnabled = active;
+                _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(EdgeHaptics: on));
+            }, cfg.TouchpadEdgeSlidersEnabled);
+            edgeChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.tp.edges.haptics"), Loc.T("settings.touchpad.edges.haptics.desc"), edgeHapticsSwitch));
+            edgeChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.tp.edges.haptics.strength"), Loc.T("settings.touchpad.edges.haptics.strength.desc"), slideStrengthCombo));
+            edgeChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.tp.edges.haptics.step"), Loc.T("settings.touchpad.edges.haptics.step.desc"), stepCombo));
         }
 
-        stack.Children.Add(Win11Ui.ExpanderCard(
+        SettingsExpanderControl? edgesExpander = null;
+        edgesExpander = Win11Ui.ExpanderCard(
             Loc.T("settings.touchpad.edges"),
             Loc.T("settings.touchpad.edges.desc"),
             Win11Ui.WithCapabilityIndicator(
                 Win11Ui.Switch(cfg.TouchpadEdgeSlidersEnabled, on =>
                 {
-                    _ = Task.Run(async () =>
+                    modCombo.IsEnabled = on;
+                    widthCombo.IsEnabled = on;
+                    speedCombo.IsEnabled = on;
+                    swapSwitch.IsEnabled = on;
+                    levelSwitch.IsEnabled = on;
+                    if (edgeHapticsSwitch is not null)
                     {
-                        await ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Enabled: on)).ConfigureAwait(false);
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                    });
+                        edgeHapticsSwitch.IsEnabled = on;
+                        bool clicking = on && edgeHapticsSwitch.IsOn;
+                        if (slideStrengthCombo is not null) slideStrengthCombo.IsEnabled = clicking;
+                        if (stepCombo is not null) stepCombo.IsEnabled = clicking;
+                    }
+                    edgesExpander?.SetExpanded(on);
+                    _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Enabled: on));
                 }),
                 gesturesState,
                 "Touchpad edge sliders are not supported on this touchpad.",
                 gesturesOverridden),
             edgeChildren,
             FluentRegularIcon.SlideSize,
-            isExpanded: cfg.TouchpadEdgeSlidersEnabled));
+            isExpanded: cfg.TouchpadEdgeSlidersEnabled);
+        stack.Children.Add(edgesExpander);
 
-        stack.Children.Add(Win11Ui.Caption(Loc.T("settings.touchpad.edges.note")));
+        stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.tp.edges.note")));
 
         if (haptics is not null)
         {
             stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.touchpad.haptics")));
             var vibLevels = Enum.GetValues<HapticsVibration>();
-            var vibCombo = new ComboBox { MinWidth = 180 };
+            var vibCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
             foreach (var l in vibLevels) vibCombo.Items.Add(Loc.T($"settings.touchpad.vibration.{l.ToString().ToLowerInvariant()}"));
             vibCombo.SelectedIndex = haptics.Vibration is { } cv ? Array.IndexOf(vibLevels, cv) : -1;
             vibCombo.SelectionChanged += (_, _) =>
@@ -202,8 +233,8 @@ internal static class TouchpadAndKeysPages
                 FluentRegularIcon.TapDouble));
             stack.Children.Add(Win11Ui.Caption(Loc.T("settings.touchpad.haptics.note")));
 
-            // Force press
-            stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.touchpad.heavy")));
+            // Hard press
+            stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.tp.heavy")));
             AddActionSlot(
                 stack,
                 title: Loc.T("settings.touchpad.heavy.action"),
@@ -214,16 +245,17 @@ internal static class TouchpadAndKeysPages
                 getCommand: () => ctx.Store.Current.Config.TouchpadHeavyPressCommand,
                 setCommand: v => _ = ctx.Backend.ExecuteAsync(new SetTouchpadHeavyPressCommand(Command: v, UpdateCommand: true)),
                 rebuild: rebuild,
-                icon: FluentRegularIcon.Gesture);
-            stack.Children.Add(Win11Ui.Caption(Loc.T("settings.touchpad.heavy.note")));
+                icon: FluentRegularIcon.Gesture,
+                ownerWindow: ownerWindow);
+            stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.tp.heavy.note")));
         }
 
         return stack;
     }
 
-    public static UIElement BuildKeys(SettingsContext ctx, Action rebuild)
+    public static UIElement BuildKeys(SettingsContext ctx, Action rebuild, Window? ownerWindow = null)
     {
-        var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.keys"), Loc.T("settings.keys.sub"));
+        var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.keys"), ForkLoc.T("ext.keys.sub"));
 
         void AddSlot(string titleKey, string descKey, KeySlot slot, Func<HardwareConfigSnapshot, string?> getAct, Func<HardwareConfigSnapshot, string?> getCmd, FluentRegularIcon icon) =>
             AddActionSlot(stack, Loc.T(titleKey), Loc.T(descKey), false,
@@ -231,12 +263,29 @@ internal static class TouchpadAndKeysPages
                 v => _ = ctx.Backend.ExecuteAsync(new SetKeyBindingCommand(slot, ActionId: v)),
                 () => getCmd(ctx.Store.Current.Config),
                 v => _ = ctx.Backend.ExecuteAsync(new SetKeyBindingCommand(slot, Command: v, UpdateCommand: true)),
-                rebuild, icon);
+                rebuild, icon, ownerWindow);
 
-        stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.keys.mi")));
-        AddSlot("settings.key.mi.click", "settings.key.mi.click.desc", KeySlot.MiClick, c => c.MiClickAction, c => c.MiClickCommand, FluentRegularIcon.KeyCommand);
-        AddSlot("settings.key.mi.double", "settings.key.mi.double.desc", KeySlot.MiDouble, c => c.MiDoubleAction, c => c.MiDoubleCommand, FluentRegularIcon.KeyCommand);
-        AddSlot("settings.key.mi.hold", "settings.key.mi.hold.desc", KeySlot.MiHold, c => c.MiHoldAction, c => c.MiHoldCommand, FluentRegularIcon.KeyCommand);
+        var miHeader = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(2, 20, 0, 6),
+            Children =
+            {
+                FluentIcons.CreateRegularIcon(FluentRegularIcon.MiButton, 18),
+                new TextBlock
+                {
+                    Text = Loc.T("settings.keys.mi"),
+                    FontSize = 14,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+        stack.Children.Add(miHeader);
+        AddSlot("settings.key.mi.click", "settings.key.mi.click.desc", KeySlot.MiClick, c => c.MiClickAction, c => c.MiClickCommand, FluentRegularIcon.TapSingle);
+        AddSlot("settings.key.mi.double", "settings.key.mi.double.desc", KeySlot.MiDouble, c => c.MiDoubleAction, c => c.MiDoubleCommand, FluentRegularIcon.TapDouble);
+        AddSlot("settings.key.mi.hold", "settings.key.mi.hold.desc", KeySlot.MiHold, c => c.MiHoldAction, c => c.MiHoldCommand, FluentRegularIcon.Timer);
 
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.keys.other")));
         AddSlot("settings.key.settings", "settings.key.settings.desc", KeySlot.SettingsKey, c => c.SettingsKeyAction, c => c.SettingsKeyCommand, FluentRegularIcon.Settings);
@@ -257,7 +306,8 @@ internal static class TouchpadAndKeysPages
         Func<string?> getCommand,
         Action<string?> setCommand,
         Action rebuild,
-        FluentRegularIcon? icon = null)
+        FluentRegularIcon? icon = null,
+        Window? ownerWindow = null)
     {
         var options = new List<KeyActionOption>();
         if (includeMouseClicks)
@@ -275,7 +325,7 @@ internal static class TouchpadAndKeysPages
         int idx = options.FindIndex(o => string.Equals(o.Id, cur, StringComparison.OrdinalIgnoreCase));
         if (idx < 0) idx = options.Count - 1;
 
-        var combo = new ComboBox { MinWidth = 240 };
+        var combo = new ComboBox { MinWidth = Win11Ui.ComboWideWidth };
         foreach (var opt in options)
             combo.Items.Add(ForkLoc.T(opt.LabelKey));
         combo.SelectedIndex = idx;
@@ -310,13 +360,41 @@ internal static class TouchpadAndKeysPages
             string childTitle = isHotkey ? ForkLoc.T("ext.action.hotkey.hint") : Loc.T("settings.key.command");
             string childDesc = isHotkey ? ForkLoc.T("ext.action.hotkey.desc") : ForkLoc.T("ext.action.command.desc");
 
+            UIElement inputControl = tf;
+            if (!isHotkey && ownerWindow is not null)
+            {
+                var browseBtn = new Button { Content = ForkLoc.T("ext.keys.browse") };
+                browseBtn.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        var picker = new FileOpenPicker();
+                        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowInterop.GetHwnd(ownerWindow));
+                        picker.FileTypeFilter.Add("*");
+                        var file = await picker.PickSingleFileAsync();
+                        if (file is not null)
+                        {
+                            tf.Text = file.Path;
+                            setCommand(file.Path);
+                        }
+                    }
+                    catch { /* cancelled or picker unavailable */ }
+                };
+                inputControl = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { tf, browseBtn },
+                };
+            }
+
             if (icon is FluentRegularIcon regularIcon)
             {
                 stack.Children.Add(Win11Ui.ExpanderCard(
                     title,
                     desc,
                     combo,
-                    [Win11Ui.ChildCard(childTitle, childDesc, tf)],
+                    [Win11Ui.ChildCard(childTitle, childDesc, inputControl)],
                     regularIcon,
                     isExpanded: true));
             }
@@ -326,7 +404,7 @@ internal static class TouchpadAndKeysPages
                     title,
                     desc,
                     combo,
-                    [Win11Ui.ChildCard(childTitle, childDesc, tf)],
+                    [Win11Ui.ChildCard(childTitle, childDesc, inputControl)],
                     glyph: null,
                     isExpanded: true));
             }
@@ -342,7 +420,7 @@ internal static class TouchpadAndKeysPages
 
     private static ComboBox BuildValueCombo(int[] values, int current, Func<int, string> format, Action<int> apply, bool enabled)
     {
-        var combo = new ComboBox { MinWidth = 160, IsEnabled = enabled };
+        var combo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = enabled };
         foreach (int v in values) combo.Items.Add(format(v));
         combo.SelectedIndex = Math.Max(0, Array.IndexOf(values, current));
         combo.SelectionChanged += (_, _) =>

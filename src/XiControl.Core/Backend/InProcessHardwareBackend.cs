@@ -121,6 +121,8 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         _host.EnergySaverSync.EnergySaverChanged += OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         _host.PowerEvents.PowerModeChanged += OnPowerModeChanged;
+        _host.Controller.TouchpadToggled += OnTouchpadToggled;
+        _host.Controller.TouchscreenToggled += OnTouchscreenToggled;
 
         var initialPower = PowerStatus.Read();
         _lastPowerOnline = PowerLine.IsOnline(initialPower.LineStatus);
@@ -736,15 +738,23 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 break;
 
             case SetOsdPreferencesCommand c:
+                bool previewTransparency = false;
                 if (c.Position is OsdPosition pos) cfg.OsdPosition = pos;
                 if (c.DurationMs is int dur) cfg.OsdDurationMs = dur;
-                if (c.TransparencyPercent is int tr) cfg.OsdTransparencyPercent = OsdOpacity.Clamp(tr);
+                if (c.TransparencyPercent is int tr)
+                {
+                    int clamped = OsdOpacity.Clamp(tr);
+                    previewTransparency = clamped != cfg.OsdTransparencyPercent;
+                    cfg.OsdTransparencyPercent = clamped;
+                }
                 if (c.ToggleLockKey is LockOsd lockKey && c.ShowLockOsd is bool showLock)
                 {
                     if (showLock) cfg.HiddenLockOsd.Remove(lockKey);
                     else if (!cfg.HiddenLockOsd.Contains(lockKey)) cfg.HiddenLockOsd.Add(lockKey);
                 }
                 cfg.Save();
+                if (previewTransparency)
+                    _host.PreviewOsd();
                 flags = SnapshotChangeFlags.Config;
                 break;
 
@@ -876,6 +886,18 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     }
 
     private void OnHostStateInvalidated(SnapshotChangeFlags flags) => PublishSnapshot(flags);
+
+    private void OnTouchpadToggled(bool on)
+    {
+        _cachedTouchpadOn = on;
+        PublishSnapshot(SnapshotChangeFlags.State);
+    }
+
+    private void OnTouchscreenToggled(bool on)
+    {
+        _cachedTouchscreenOn = on;
+        PublishSnapshot(SnapshotChangeFlags.State);
+    }
 
     private void OnEnergySaverChanged(bool on)
     {
@@ -1249,6 +1271,8 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         _host.EnergySaverSync.EnergySaverChanged -= OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _host.PowerEvents.PowerModeChanged -= OnPowerModeChanged;
+        _host.Controller.TouchpadToggled -= OnTouchpadToggled;
+        _host.Controller.TouchscreenToggled -= OnTouchscreenToggled;
 
         _brightnessWriter.Dispose();
         _host.Dispose();

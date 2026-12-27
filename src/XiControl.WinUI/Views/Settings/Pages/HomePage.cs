@@ -105,12 +105,14 @@ internal static class HomePage
         {
             if (Volatile.Read(ref disposed) != 0) return;
             bool dark = ThemeService.ResolveAppIsDark(uiPrefs.Current.AppTheme);
-            var bg = new SolidColorBrush(dark
-                ? Windows.UI.Color.FromArgb(14, 255, 255, 255)
-                : Windows.UI.Color.FromArgb(185, 255, 255, 255));
-            var border = new SolidColorBrush(dark
-                ? Windows.UI.Color.FromArgb(20, 255, 255, 255)
-                : Windows.UI.Color.FromArgb(18, 0, 0, 0));
+            var bg = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush")
+                ?? new SolidColorBrush(dark
+                    ? Windows.UI.Color.FromArgb(14, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(185, 255, 255, 255));
+            var border = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush")
+                ?? new SolidColorBrush(dark
+                    ? Windows.UI.Color.FromArgb(20, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(18, 0, 0, 0));
 
             foreach (var b in bentoContainers)
             {
@@ -573,15 +575,18 @@ internal static class HomePage
                 VerticalAlignment = VerticalAlignment.Center,
                 Opacity = 0.82,
             });
-            var chipNormalBg = new SolidColorBrush(isDark
-                ? Windows.UI.Color.FromArgb(24, 255, 255, 255)
-                : Windows.UI.Color.FromArgb(220, 255, 255, 255));
-            var chipHoverBg = new SolidColorBrush(isDark
-                ? Windows.UI.Color.FromArgb(40, 255, 255, 255)
-                : Windows.UI.Color.FromArgb(245, 244, 244, 248));
-            var chipBorder = new SolidColorBrush(isDark
-                ? Windows.UI.Color.FromArgb(42, 255, 255, 255)
-                : Windows.UI.Color.FromArgb(28, 0, 0, 0));
+            var chipNormalBg = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush")
+                ?? new SolidColorBrush(isDark
+                    ? Windows.UI.Color.FromArgb(24, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(220, 255, 255, 255));
+            var chipHoverBg = Win11Ui.TryGetThemeBrush("SubtleFillColorSecondaryBrush")
+                ?? new SolidColorBrush(isDark
+                    ? Windows.UI.Color.FromArgb(40, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(245, 244, 244, 248));
+            var chipBorder = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush")
+                ?? new SolidColorBrush(isDark
+                    ? Windows.UI.Color.FromArgb(42, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(28, 0, 0, 0));
 
             foreach (var meta in available)
             {
@@ -812,7 +817,7 @@ internal static class HomePage
         "thermal_battery" => FluentRegularIcon.Gauge,
         "brightness_battery" => FluentRegularIcon.BrightnessHigh,
         "energy_saver_sync" => FluentRegularIcon.BatterySaver,
-        "mi_button_setup" => FluentRegularIcon.Keyboard,
+        "mi_button_setup" => FluentRegularIcon.MiButton,
         "quick_settings_custom" => FluentRegularIcon.Settings,
         "touchpad_edges" => FluentRegularIcon.SlideSize,
         "autostart_enable" => FluentRegularIcon.Power,
@@ -829,7 +834,7 @@ internal static class HomePage
         var cfg = snap.Config;
         var liveVisibleModes = snap.State.VisiblePerfModes;
 
-        var modeCombo = new ComboBox { MinWidth = 144 };
+        var modeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         bool suppressModeChange = false;
 
         void SyncModeCombo(HardwareStateSnapshot st)
@@ -876,6 +881,7 @@ internal static class HomePage
                 _ = ctx.Backend.ExecuteAsync(new SetEnergySaverCommand(on));
         });
 
+        SettingsCardControl? careCard = null;
         var dq = modeCombo.DispatcherQueue;
         void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
         {
@@ -887,6 +893,7 @@ internal static class HomePage
                 try
                 {
                     SyncModeCombo(next.State);
+                    careCard?.SetTitle($"{ForkLoc.T("ext.home.care")} ({next.Config.CareLimitPercent}%)");
 
                     suppressCare = true;
                     if (careSwitch.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
@@ -903,10 +910,12 @@ internal static class HomePage
         ctx.Store.Changed += OnStoreChanged;
         cleanupActions.Add(() => ctx.Store.Changed -= OnStoreChanged);
 
+        careCard = Win11Ui.Card($"{ForkLoc.T("ext.home.care")} ({cfg.CareLimitPercent}%)", null, careSwitch, FluentRegularIcon.BatteryCheckmark);
+
         return WrapBento(ForkLoc.T("ext.home.power"), ForkLoc.T("ext.home.power.desc"), FluentRegularIcon.Gauge,
         [
             Win11Ui.Card(ForkLoc.T("ext.home.mode"), null, modeCombo, FluentRegularIcon.Gauge),
-            Win11Ui.Card($"{ForkLoc.T("ext.home.care")} ({cfg.CareLimitPercent}%)", null, careSwitch, FluentRegularIcon.BatteryCheckmark),
+            careCard,
             Win11Ui.Card(ForkLoc.T("ext.perf.energysaver.label"), null, esSwitch, FluentRegularIcon.BatterySaver),
             Win11Ui.NavCard(Loc.T("settings.tab.perf"), Loc.T("settings.perf.sub"), FluentRegularIcon.TopSpeed, () => navigate("perf")),
         ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
@@ -931,7 +940,7 @@ internal static class HomePage
         var prefs = ctx.UiPrefs.Current;
 
         string[] appThemeValues = ["system", "dark", "light"];
-        var appThemeCombo = new ComboBox { MinWidth = 144 };
+        var appThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         appThemeCombo.Items.Add(Loc.T("theme.system"));
         appThemeCombo.Items.Add(Loc.T("theme.dark"));
         appThemeCombo.Items.Add(Loc.T("theme.light"));
@@ -946,12 +955,13 @@ internal static class HomePage
             }
         };
 
-        string?[] flyoutThemeValues = [null, "light", "system"];
-        var flyoutThemeCombo = new ComboBox { MinWidth = 144 };
+        string?[] flyoutThemeValues = ["system", null, "light"];
+        var flyoutThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        flyoutThemeCombo.Items.Add(Loc.T("theme.system"));
         flyoutThemeCombo.Items.Add(Loc.T("theme.dark"));
         flyoutThemeCombo.Items.Add(Loc.T("theme.light"));
-        flyoutThemeCombo.Items.Add(Loc.T("theme.system"));
-        flyoutThemeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme));
+        int curFlyoutTheme = cfg.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme.ToLowerInvariant());
+        flyoutThemeCombo.SelectedIndex = curFlyoutTheme < 0 ? 1 : curFlyoutTheme;
         flyoutThemeCombo.SelectionChanged += (_, _) =>
         {
             if (flyoutThemeCombo.SelectedIndex >= 0)
@@ -961,7 +971,7 @@ internal static class HomePage
         return WrapBento(ForkLoc.T("ext.home.personalize"), ForkLoc.T("ext.home.personalize.desc"), FluentRegularIcon.PaintBrush,
         [
             Win11Ui.Card(ForkLoc.T("ext.settings.apptheme"), null, appThemeCombo, FluentRegularIcon.DarkTheme),
-            Win11Ui.Card(Loc.T("settings.flyout.theme"), null, flyoutThemeCombo, FluentRegularIcon.Color),
+            Win11Ui.Card(ForkLoc.T("ext.pers.flyouttheme"), null, flyoutThemeCombo, FluentRegularIcon.Color),
             Win11Ui.NavCard(ForkLoc.T("ext.nav.personalization"), ForkLoc.T("ext.nav.personalization.sub"), FluentRegularIcon.Globe, () => navigate("personalization")),
         ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
     }
@@ -972,7 +982,7 @@ internal static class HomePage
     {
         string ver = typeof(HomePage).Assembly.GetName().Version is { } v
             ? (v.Revision > 0 ? v.ToString(4) : v.ToString(3))
-            : "0.9.1";
+            : "0.10.0";
 
         return WrapBento(ForkLoc.T("ext.home.system"), ForkLoc.T("ext.home.system.desc"), FluentRegularIcon.ArrowSync,
         [

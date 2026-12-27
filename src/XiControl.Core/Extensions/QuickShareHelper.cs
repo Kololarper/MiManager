@@ -311,28 +311,220 @@ public static class QuickShareHelper
     {
         try
         {
+            // Grant foreground activation rights to the launched or already-running Quick Share process.
+            try { AllowSetForegroundWindow(ASFW_ANY); } catch { /* best effort */ }
+
             // Always launch via desktop Explorer shell (medium IL) to preserve drag-and-drop when elevated
             if (info.IsAppUserModelId)
             {
-                if (ShellOpen.RunViaShell("explorer.exe", info.LaunchTarget, null))
-                    return;
-                Process.Start(new ProcessStartInfo("explorer.exe", info.LaunchTarget) { UseShellExecute = true });
-                return;
+                if (!ShellOpen.RunViaShell("explorer.exe", info.LaunchTarget, null))
+                    Process.Start(new ProcessStartInfo("explorer.exe", info.LaunchTarget) { UseShellExecute = true });
+            }
+            else
+            {
+                string? workDir = Path.GetDirectoryName(info.LaunchTarget);
+                if (!ShellOpen.RunViaShell(info.LaunchTarget, null, workDir))
+                {
+                    Process.Start(new ProcessStartInfo(info.LaunchTarget)
+                    {
+                        UseShellExecute = true,
+                        WorkingDirectory = workDir ?? "",
+                    });
+                }
             }
 
-            string? workDir = Path.GetDirectoryName(info.LaunchTarget);
-            if (ShellOpen.RunViaShell(info.LaunchTarget, null, workDir))
-                return;
-
-            Process.Start(new ProcessStartInfo(info.LaunchTarget)
-            {
-                UseShellExecute = true,
-                WorkingDirectory = workDir ?? "",
-            });
+            // Ensure Quick Share always comes cleanly in front of other apps (including already-running/minimized instances).
+            BringQuickShareToFrontAsync();
         }
         catch (Exception ex)
         {
             Log.Ex("QuickShareHelper.Launch", ex);
         }
+    }
+
+    private const uint ASFW_ANY = 0xFFFFFFFF;
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x00000080L;
+    private static readonly nint HWND_TOPMOST = new(-1);
+    private static readonly nint HWND_NOTOPMOST = new(-2);
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hwnd, int nCmdShow);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SetActiveWindow(nint hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint hwnd, out RECT lpRect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtrW(nint hwnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hwnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(nint hwnd, System.Text.StringBuilder text, int maxCount);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    private static void BringQuickShareToFrontAsync()
+    {
+        _ = Task.Run(async () =>
+        {
+            nint target = nint.Zero;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                target = FindQuickShareWindow();
+                if (target != nint.Zero)
+                    break;
+                await Task.Delay(150).ConfigureAwait(false);
+            }
+            if (target == nint.Zero) return;
+
+            // Lift immediately, then verify/re-pulse after Mi Manager's Quick Settings finishes closing.
+            for (int pulse = 0; pulse < 3; pulse++)
+            {
+                ForceForeground(target);
+                await Task.Delay(220).ConfigureAwait(false);
+                if (GetForegroundWindow() == target)
+                    return;
+            }
+        });
+    }
+
+    private static nint FindQuickShareWindow()
+    {
+        uint selfPid = (uint)Environment.ProcessId;
+        nint bestHwnd = nint.Zero;
+        long bestArea = 0;
+
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd)) return true;
+
+            long exStyle = (long)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if ((exStyle & WS_EX_TOOLWINDOW) != 0) return true;
+
+            bool iconic = IsIconic(hwnd);
+            long area = 1;
+            if (!iconic)
+            {
+                if (!GetWindowRect(hwnd, out var rc)) return true;
+                int w = rc.Right - rc.Left;
+                int h = rc.Bottom - rc.Top;
+                if (w < 200 || h < 150) return true;
+                area = (long)w * h;
+            }
+
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == selfPid) return true;
+
+            string pn;
+            try
+            {
+                using var p = Process.GetProcessById((int)pid);
+                pn = p.ProcessName;
+            }
+            catch { return true; }
+
+            bool matchesProc =
+                pn.Contains("nearby_share", StringComparison.OrdinalIgnoreCase) ||
+                pn.Contains("QuickShare", StringComparison.OrdinalIgnoreCase);
+
+            bool matchesTitle = false;
+            if (!matchesProc &&
+                !pn.Equals("explorer", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("chrome", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("msedge", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("firefox", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("brave", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("opera", StringComparison.OrdinalIgnoreCase) &&
+                !pn.Contains("vivaldi", StringComparison.OrdinalIgnoreCase))
+            {
+                var sb = new System.Text.StringBuilder(256);
+                GetWindowText(hwnd, sb, sb.Capacity);
+                string title = sb.ToString();
+                matchesTitle =
+                    title.Contains("Quick Share", StringComparison.OrdinalIgnoreCase) ||
+                    title.Contains("Nearby Share", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if ((matchesProc || matchesTitle) && area > bestArea)
+            {
+                bestArea = area;
+                bestHwnd = hwnd;
+            }
+            return true;
+        }, nint.Zero);
+        return bestHwnd;
+    }
+
+    private static void ForceForeground(nint hwnd)
+    {
+        try
+        {
+            ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+
+            uint targetThread = GetWindowThreadProcessId(hwnd, out _);
+            uint fgThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+            uint curThread = GetCurrentThreadId();
+
+            bool attachedFg = fgThread != 0 && fgThread != curThread && AttachThreadInput(curThread, fgThread, true);
+            bool attachedTarget = targetThread != 0 && targetThread != curThread && AttachThreadInput(curThread, targetThread, true);
+            try
+            {
+                // Pulse TOPMOST -> NOTOPMOST while attached to lift cleanly above every window without leaving it pinned.
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                SetActiveWindow(hwnd);
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            finally
+            {
+                if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+                if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+            }
+        }
+        catch { /* best effort */ }
     }
 }

@@ -119,7 +119,7 @@ public sealed class FluentIconAssetTests
             .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        registered.Should().HaveCount(65);
+        registered.Should().HaveCount(66);
 
         var onDisk = Directory.GetFiles(regularDir, "*.svg")
             .Select(Path.GetFileName)

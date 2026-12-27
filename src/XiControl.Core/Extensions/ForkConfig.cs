@@ -15,6 +15,9 @@ namespace XiControl.Extensions;
 /// </summary>
 public sealed class ForkConfig
 {
+    public const int CurrentSchemaVersion = 1;
+    public const string OfficialOrigin = "MiManager";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
@@ -22,6 +25,17 @@ public sealed class ForkConfig
     };
 
     private string? _sourcePath;
+
+    /// <summary>Schema version of this configuration file for upgrade/compatibility checks.</summary>
+    public int ConfigSchemaVersion { get; set; } = CurrentSchemaVersion;
+
+    /// <summary>Origin identifier ("MiManager" for official builds) used by the installer to detect foreign forks.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConfigOrigin { get; set; } = OfficialOrigin;
+
+    /// <summary>Mi Manager version that last wrote this configuration file.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WrittenByVersion { get; set; } = CurrentAppVersionString();
 
     /// <summary>Settings window theme preference: "system" (default), "dark", or "light".</summary>
     public string AppTheme { get; set; } = "system";
@@ -351,6 +365,12 @@ public sealed class ForkConfig
         return true;
     }
 
+    private static string? CurrentAppVersionString()
+    {
+        var v = typeof(ForkConfig).Assembly.GetName().Version;
+        return v is null ? null : $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+    }
+
     public void Save() => SaveTo(_sourcePath ?? FilePath);
 
     internal void SaveTo(string path)
@@ -365,6 +385,9 @@ public sealed class ForkConfig
             try
             {
                 _sourcePath = path;
+                ConfigSchemaVersion = CurrentSchemaVersion;
+                ConfigOrigin = OfficialOrigin;
+                WrittenByVersion = CurrentAppVersionString();
                 string json = JsonSerializer.Serialize(this, JsonOpts);
                 JsonFileSafety.AtomicWriteText(path, json);
             }

@@ -132,11 +132,35 @@ public sealed class UpdateSplashWindow : Window
                 });
             });
 
-            if (_cleanInstall)
+            bool cleanUserConfig = _cleanInstall;
+            if (!cleanUserConfig)
+            {
+                var compat = orch.CheckConfigCompatibility(_targetDir, user);
+                if (compat.RequiresCleanInstall)
+                {
+                    logger.Warn($"Incompatible configuration detected during update: {compat.Reason}");
+                    var cleanConfirm = new ConfirmDialog(
+                        "Incompatible configuration detected",
+                        $"{compat.Reason}\n\nTo prevent crashes, this update needs to perform a clean configuration install.\n\nYour existing config files will be backed up first (system recovery data stays protected).\n\nAccept clean install to continue, or Cancel to abort the update.",
+                        "Clean Install",
+                        isDanger: true) { Owner = this };
+
+                    if (cleanConfirm.ShowDialog() != true)
+                    {
+                        _progressBar.Visibility = Visibility.Collapsed;
+                        _statusText.Text = "Update cancelled.";
+                        _closeBtn.Visibility = Visibility.Visible;
+                        return;
+                    }
+                    cleanUserConfig = true;
+                }
+            }
+
+            if (cleanUserConfig)
                 _statusText.Text = "Performing clean update…";
 
             var result = await RunWithOptionalElevationAsync(
-                orch, user, logger, progress, AlreadyInstalledMode.InPlaceUpdate);
+                orch, user, logger, progress, AlreadyInstalledMode.InPlaceUpdate, cleanUserConfig);
 
             if (result.Success)
             {
@@ -179,7 +203,8 @@ public sealed class UpdateSplashWindow : Window
         UserSessionContext user,
         InstallerLogger logger,
         IProgress<InstallerProgress> progress,
-        AlreadyInstalledMode alreadyMode)
+        AlreadyInstalledMode alreadyMode,
+        bool cleanUserConfig)
     {
         bool needsElevation = orch.NeedsElevation(
             InstallerOperation.Install, _targetDir, user, PathValidator.IsCurrentProcessElevated());
@@ -191,6 +216,7 @@ public sealed class UpdateSplashWindow : Window
                 Operation = InstallerOperation.Install,
                 TargetDirectory = _targetDir,
                 AlreadyInstalledMode = alreadyMode,
+                CleanUserConfig = cleanUserConfig,
                 SetupExecutablePath = Environment.ProcessPath,
                 User = user,
             }, logger, progress, CancellationToken.None);
@@ -201,6 +227,7 @@ public sealed class UpdateSplashWindow : Window
             TargetDirectory = _targetDir,
             SetupExecutablePath = Environment.ProcessPath ?? "",
             AlreadyInstalledMode = alreadyMode,
+            CleanUserConfig = cleanUserConfig,
             User = user,
         }, progress, CancellationToken.None);
     }

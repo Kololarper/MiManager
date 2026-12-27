@@ -43,7 +43,7 @@ public sealed partial class SettingsCardControl : UserControl
             }
             if (rightControl is not null)
             {
-                BtnRightPresenter.Content = rightControl;
+                BtnRightPresenter.Content = Win11Ui.NormalizeRightControl(rightControl);
             }
             ActionChevron.Glyph = string.IsNullOrEmpty(actionGlyph) ? "\uE76C" : actionGlyph;
 
@@ -78,7 +78,7 @@ public sealed partial class SettingsCardControl : UserControl
 
         if (rightControl is not null)
         {
-            RightPresenter.Content = rightControl;
+            RightPresenter.Content = Win11Ui.NormalizeRightControl(rightControl);
         }
 
         if (isSubtleChild)
@@ -88,6 +88,15 @@ public sealed partial class SettingsCardControl : UserControl
             CardRoot.CornerRadius = new CornerRadius(0);
             CardRoot.BorderThickness = new Thickness(0, 1, 0, 0);
         }
+    }
+
+    public SettingsCardControl SetTitle(string title)
+    {
+        if (_onClick is not null)
+            BtnTitleText.Text = title;
+        else
+            TitleText.Text = title;
+        return this;
     }
 
     public SettingsCardControl SetDescription(string? description)

@@ -6,6 +6,7 @@ using XiControl.Contracts;
 using XiControl.Diagnostics;
 using XiControl.Extensions;
 using XiControl.Localization;
+using XiControl.Services;
 using XiControl.WinUI.Controls;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
@@ -31,7 +32,7 @@ internal static class GeneralAndFeaturesPages
         for (int i = 0; i < langs.Length; i++)
             if (string.Equals(langs[i].Culture, curCulture, StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
 
-        var langCombo = new ComboBox { MinWidth = 176 };
+        var langCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         foreach (var l in langs) langCombo.Items.Add(l.Name);
         langCombo.SelectedIndex = curIdx;
         langCombo.SelectionChanged += (_, _) =>
@@ -48,7 +49,7 @@ internal static class GeneralAndFeaturesPages
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.language"), Loc.T("settings.language.desc"), langCombo, FluentRegularIcon.Globe));
 
         string[] appThemeValues = ["system", "dark", "light"];
-        var appThemeCombo = new ComboBox { MinWidth = 176 };
+        var appThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         appThemeCombo.Items.Add(Loc.T("theme.system"));
         appThemeCombo.Items.Add(Loc.T("theme.dark"));
         appThemeCombo.Items.Add(Loc.T("theme.light"));
@@ -64,26 +65,94 @@ internal static class GeneralAndFeaturesPages
         };
         stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.settings.apptheme"), ForkLoc.T("ext.settings.apptheme.desc"), appThemeCombo, FluentRegularIcon.DarkTheme));
 
-        string?[] flyoutThemeValues = [null, "light", "system"];
-        var flyoutThemeCombo = new ComboBox { MinWidth = 176 };
+        string?[] flyoutThemeValues = ["system", null, "light"];
+        var flyoutThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        flyoutThemeCombo.Items.Add(Loc.T("theme.system"));
         flyoutThemeCombo.Items.Add(Loc.T("theme.dark"));
         flyoutThemeCombo.Items.Add(Loc.T("theme.light"));
-        flyoutThemeCombo.Items.Add(Loc.T("theme.system"));
-        flyoutThemeCombo.SelectedIndex = Math.Max(0, Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme));
+        int curFlyoutTheme = cfg.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme.ToLowerInvariant());
+        flyoutThemeCombo.SelectedIndex = curFlyoutTheme < 0 ? 1 : curFlyoutTheme;
         flyoutThemeCombo.SelectionChanged += (_, _) =>
         {
             if (flyoutThemeCombo.SelectedIndex >= 0)
                 _ = ctx.Backend.ExecuteAsync(new SetFlyoutThemeCommand(flyoutThemeValues[flyoutThemeCombo.SelectedIndex]));
         };
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.flyout.theme"), Loc.T("settings.flyout.theme.desc"), flyoutThemeCombo, FluentRegularIcon.Color));
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.pers.flyouttheme"), ForkLoc.T("ext.pers.flyouttheme.desc"), flyoutThemeCombo, FluentRegularIcon.Color));
 
-        var openQpBtn = new Button { Content = ForkLoc.T("ext.home.quickpanel") };
+        // Quick Settings layout & tiles (Quick Share moved here from System & drivers)
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.pers.qs.group")));
+
+        var openQpBtn = new Button { Content = ForkLoc.T("ext.pers.qs.open") };
         openQpBtn.Click += (_, _) => ctx.Navigator.ToggleQuickPanel();
         stack.Children.Add(Win11Ui.Card(
             ForkLoc.T("ext.qp.edit"),
-            ForkLoc.T("ext.home.rec.qpcustom.desc"),
+            ForkLoc.T("ext.pers.qs.edit.desc"),
             openQpBtn,
             FluentRegularIcon.PanelBottom));
+
+        var qsResult = QuickShareHelper.Detect();
+        var qsActive = qsResult.ResolveActive(prefs.QuickShareProvider);
+        string qsStatusDesc = qsActive is not null
+            ? (qsActive.Version is not null
+                ? $"{ForkLoc.T(qsActive.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google")} · v{qsActive.Version}"
+                : ForkLoc.T(qsActive.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google"))
+            : ForkLoc.T("ext.qs.notinstalled");
+
+        var qsToggle = Win11Ui.Switch(prefs.QuickShareTileVisible, on =>
+        {
+            ctx.UiPrefs.SetQuickShareTileVisible(on);
+            ctx.Navigator.ReloadQuickPanelLayout();
+        });
+
+        SettingsExpanderControl? qsExpander = null;
+        if (qsResult.HasBoth || !qsResult.HasAny)
+        {
+            var qsChildren = new List<UIElement>();
+            if (qsResult.HasBoth)
+            {
+                var provCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+                provCombo.Items.Add(ForkLoc.T("ext.qs.google"));
+                provCombo.Items.Add(ForkLoc.T("ext.qs.samsung"));
+                provCombo.SelectedIndex = string.Equals(prefs.QuickShareProvider, "samsung", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                provCombo.SelectionChanged += (_, _) =>
+                {
+                    string picked = provCombo.SelectedIndex == 1 ? "samsung" : "google";
+                    ctx.UiPrefs.SetQuickShareProvider(picked);
+                    ctx.Navigator.ReloadQuickPanelLayout();
+                    var updated = qsResult.ResolveActive(picked);
+                    string updatedDesc = updated is not null
+                        ? (updated.Version is not null
+                            ? $"{ForkLoc.T(updated.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google")} · v{updated.Version}"
+                            : ForkLoc.T(updated.Provider == QuickShareProvider.SamsungQuickShare ? "ext.qs.samsung" : "ext.qs.google"))
+                        : ForkLoc.T("ext.qs.notinstalled");
+                    qsExpander?.SetDescription($"{updatedDesc} · {ForkLoc.T("ext.qs.toggle.desc")}");
+                };
+                qsChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.qs.provider"), ForkLoc.T("ext.qs.provider.desc"), provCombo));
+            }
+            if (!qsResult.HasAny)
+            {
+                var dlBtn = new Button { Content = ForkLoc.T("ext.qs.download") };
+                dlBtn.Click += (_, _) => DesktopLaunchService.OpenUrl(QuickShareHelper.OfficialDownloadUrl);
+                qsChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.qp.mod.quickshare.get"), ForkLoc.T("ext.qs.notinstalled"), dlBtn));
+            }
+
+            qsExpander = Win11Ui.ExpanderCard(
+                ForkLoc.T("ext.qp.mod.quickshare"),
+                $"{qsStatusDesc} · {ForkLoc.T("ext.qs.toggle.desc")}",
+                qsToggle,
+                qsChildren,
+                FluentRegularIcon.Share,
+                isExpanded: true);
+            stack.Children.Add(qsExpander);
+        }
+        else
+        {
+            stack.Children.Add(Win11Ui.Card(
+                ForkLoc.T("ext.qp.mod.quickshare"),
+                $"{qsStatusDesc} · {ForkLoc.T("ext.qs.toggle.desc")}",
+                qsToggle,
+                FluentRegularIcon.Share));
+        }
 
         // Taskbar & Tray Metric Indicator
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.taskbar")));
@@ -91,7 +160,7 @@ internal static class GeneralAndFeaturesPages
         string[] metricValues = caps.HasNpuTelemetry
             ? ["power", "cpu", "gpu", "npu", "ram", "temp"]
             : ["power", "cpu", "gpu", "ram", "temp"];
-        var metricCombo = new ComboBox { MinWidth = 176, IsEnabled = cfg.TrayMetricEnabled };
+        var metricCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = cfg.TrayMetricEnabled };
         foreach (var v in metricValues) metricCombo.Items.Add(Loc.T("traymetric." + v));
         metricCombo.SelectedIndex = Math.Max(0, Array.IndexOf(metricValues, cfg.TrayMetricKind ?? "power"));
         metricCombo.SelectionChanged += (_, _) =>
@@ -101,7 +170,7 @@ internal static class GeneralAndFeaturesPages
         };
 
         int[] periods = [1, 2, 5, 10];
-        var periodCombo = new ComboBox { MinWidth = 176, IsEnabled = cfg.TrayMetricEnabled };
+        var periodCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = cfg.TrayMetricEnabled };
         foreach (int p in periods) periodCombo.Items.Add(Loc.T("settings.traymetric.sec", p));
         periodCombo.SelectedIndex = Math.Max(0, Array.IndexOf(periods, cfg.TrayMetricPeriodSec));
         periodCombo.SelectionChanged += (_, _) =>
@@ -121,7 +190,7 @@ internal static class GeneralAndFeaturesPages
 
         trayExpander = Win11Ui.ExpanderCard(
             Loc.T("settings.traymetric"),
-            Loc.T("settings.traymetric.desc"),
+            ForkLoc.T("ext.pers.tray.desc"),
             traySwitch,
             [
                 Win11Ui.ChildCard(Loc.T("settings.traymetric.metric"), Loc.T("settings.traymetric.metric.desc"), metricCombo),
@@ -183,8 +252,26 @@ internal static class GeneralAndFeaturesPages
             st.IsAcOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8);
         stack.Children.Add(heroCard);
 
+        // Compact Battery Health summary right below hero card (no late scroll jump)
+        var healthHost = new StackPanel { Spacing = 4 };
+        var healthLoading = Win11Ui.Caption(ForkLoc.T("ext.battery.health.loading"));
+        healthHost.Children.Add(healthLoading);
+        stack.Children.Add(healthHost);
+
         bool disposed = false;
         var dq = stack.DispatcherQueue;
+        ChargeLimitSliderControl? careSlider = null;
+        TextBlock? careValueBadge = null;
+        TextBlock? careHintText = null;
+        ToggleSwitch? careSwitch = null;
+
+        string CareHintFor(int pct) => ForkLoc.T(pct switch
+        {
+            <= 50 => "ext.battery.care.hint.low",
+            <= 70 => "ext.battery.care.hint.mid",
+            _ => "ext.battery.care.hint.high",
+        });
+
         void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
         {
             if (disposed) return;
@@ -201,91 +288,175 @@ internal static class GeneralAndFeaturesPages
                     heroCard.SetCustomIcon(FluentIcons.CreateRegularIcon(
                         lastHeroOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8, 20));
                 }
+
+                if (careSwitch?.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
+                careSlider?.SetEnabled(next.Config.ChargeCareEnabled && (caps.ResolveFeature("BatteryCare", r => r.BatteryCare, ctx.UiPrefs.Current.CapabilityOverrides).State != XiControl.SystemIntegration.FeatureSupportState.Unsupported || caps.ResolveFeature("BatteryCare", r => r.BatteryCare, ctx.UiPrefs.Current.CapabilityOverrides).IsOverridden));
+                careSlider?.SetValue(next.Config.CareLimitPercent, animate: true);
+                if (careValueBadge is not null) careValueBadge.Text = $"{next.Config.CareLimitPercent}%";
+                if (careHintText is not null) careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(next.Config.CareLimitPercent)}";
             });
         }
         ctx.Store.Changed += OnStoreChanged;
 
         var overrides = ctx.UiPrefs.Current.CapabilityOverrides;
-        // Charge threshold
-        var (careState, careOverridden) = caps.ResolveFeature("BatteryCare", r => r.BatteryCare, overrides);
-        stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.battery.care")));
-        stack.Children.Add(Win11Ui.Card(
-            Loc.T("settings.battery.care"),
-            ForkLoc.T("ext.home.rec.care.desc"),
-            Win11Ui.WithCapabilityIndicator(
-                Win11Ui.Switch(cfg.ChargeCareEnabled, on =>
+
+        _ = Task.Run(async () =>
+        {
+            var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
+            healthHost.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (disposed) return;
+                healthHost.Children.Clear();
+                if (bat.HealthPercent is null && bat.Cycles is null && bat.DesignWh <= 0) return;
+
+                var statGrid = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 4) };
+                var tiles = new List<(string Label, string Value)>();
+                if (bat.HealthPercent is int hp) tiles.Add((Loc.T("settings.battery.health"), $"{hp}%"));
+                if (bat.Cycles is int cy) tiles.Add((Loc.T("settings.battery.cycles"), $"{cy}"));
+                if (bat.DesignWh > 0 && bat.FullWh > 0)
+                    tiles.Add((Loc.T("settings.battery.capacity"), Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh)));
+
+                for (int i = 0; i < tiles.Count; i++)
                 {
-                    if (on != ctx.Store.Current.Config.ChargeCareEnabled)
+                    statGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var card = Win11Ui.Card(tiles[i].Label, null, Win11Ui.ValueText(tiles[i].Value));
+                    Grid.SetColumn(card, i);
+                    statGrid.Children.Add(card);
+                }
+                if (bat.HealthPercent is not null)
+                {
+                    var (healthState, healthOverridden) = caps.ResolveFeature("BatteryHealth", r => r.BatteryHealth, overrides);
+                    if (healthOverridden || healthState != XiControl.SystemIntegration.FeatureSupportState.Supported)
+                        ToolTipService.SetToolTip(statGrid, "Battery health (SOH) telemetry status is overridden or unconfirmed.");
+                }
+                healthHost.Children.Add(statGrid);
+            });
+        });
+
+        // Battery Care (single SettingsExpander with full-width Fluent horizontal snapped slider)
+        var (careState, careOverridden) = caps.ResolveFeature("BatteryCare", r => r.BatteryCare, overrides);
+        bool careUsable = careState != XiControl.SystemIntegration.FeatureSupportState.Unsupported || careOverridden;
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.battery.care.title")));
+
+        var presets = caps.ChargeCarePresets.Length > 0 ? [.. caps.ChargeCarePresets] : new[] { 40, 50, 60, 70, 80 };
+
+        var sliderHeader = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            },
+        };
+        sliderHeader.Children.Add(new TextBlock
+        {
+            Text = Loc.T("settings.battery.care.limit"),
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        careValueBadge = new TextBlock
+        {
+            Text = $"{cfg.CareLimitPercent}%",
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(careValueBadge, 1);
+        sliderHeader.Children.Add(careValueBadge);
+
+        careHintText = new TextBlock
+        {
+            Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(cfg.CareLimitPercent)}",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        if (Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush") is Microsoft.UI.Xaml.Media.Brush hintBrush)
+            careHintText.Foreground = hintBrush;
+
+        careSlider = new ChargeLimitSliderControl(
+            presets,
+            cfg.CareLimitPercent,
+            isEnabled: cfg.ChargeCareEnabled && careUsable,
+            resolveIsDark: () => ThemeService.ResolveAppIsDark(ctx.UiPrefs.Current.AppTheme),
+            onCommitted: target =>
+            {
+                careValueBadge.Text = $"{target}%";
+                careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(target)}";
+                _ = Task.Run(async () =>
+                {
+                    var res = await ctx.Backend.ExecuteAsync(new SetCareLimitCommand(target)).ConfigureAwait(false);
+                    int actual = ctx.Store.Current.Config.CareLimitPercent;
+                    if (!res.Succeeded || actual != target)
                     {
-                        _ = Task.Run(async () =>
+                        dq.TryEnqueue(async () =>
                         {
-                            await ctx.Backend.ExecuteAsync(new SetChargeCareCommand(on)).ConfigureAwait(false);
-                            wattLabel.DispatcherQueue.TryEnqueue(() => rebuild());
+                            if (disposed) return;
+                            careSlider?.SetValue(actual, animate: true);
+                            if (careValueBadge is not null) careValueBadge.Text = $"{actual}%";
+                            if (careHintText is not null) careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(actual)}";
+                            if (stack.XamlRoot is null) return;
+                            var dlg = new ContentDialog
+                            {
+                                XamlRoot = stack.XamlRoot,
+                                Title = ForkLoc.T("ext.battery.care.rejected.title"),
+                                Content = new TextBlock
+                                {
+                                    Text = string.Format(ForkLoc.T("ext.battery.care.rejected.body"), target, actual),
+                                    TextWrapping = TextWrapping.Wrap,
+                                },
+                                CloseButtonText = ForkLoc.T("ext.battery.care.rejected.ok"),
+                                DefaultButton = ContentDialogButton.Close,
+                                RequestedTheme = stack.ActualTheme,
+                            };
+                            try { await dlg.ShowAsync(); } catch { /* dialog already open */ }
                         });
                     }
-                }),
+                });
+            },
+            onPreviewChanged: preview =>
+            {
+                careValueBadge.Text = $"{preview}%";
+                careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(preview)}";
+            });
+
+        var sliderPanel = new StackPanel
+        {
+            Spacing = 6,
+            Padding = new Thickness(40, 14, 16, 14),
+            Children = { sliderHeader, careSlider, careHintText },
+        };
+
+        SettingsExpanderControl? careExpander = null;
+        careSwitch = Win11Ui.Switch(cfg.ChargeCareEnabled, on =>
+        {
+            if (on != ctx.Store.Current.Config.ChargeCareEnabled)
+            {
+                careSlider.SetEnabled(on && careUsable);
+                careExpander?.SetExpanded(on);
+                _ = ctx.Backend.ExecuteAsync(new SetChargeCareCommand(on));
+            }
+        });
+        careExpander = Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.battery.care.title"),
+            ForkLoc.T("ext.battery.care.desc"),
+            Win11Ui.WithCapabilityIndicator(
+                careSwitch,
                 careState,
                 "Battery Care charge threshold is not supported by this laptop's firmware.",
                 careOverridden),
-            FluentRegularIcon.BatteryCheckmark));
-
-        var presets = caps.ChargeCarePresets;
-        int PresetIndex() => Math.Max(0, presets.IndexOf(ctx.Store.Current.Config.CareLimitPercent));
-        bool reverting = false;
-        var limitCombo = new ComboBox { MinWidth = 128 };
-        foreach (int p2 in presets) limitCombo.Items.Add($"{p2}%");
-        limitCombo.SelectedIndex = PresetIndex();
-        limitCombo.SelectionChanged += (_, _) =>
-        {
-            if (reverting || limitCombo.SelectedIndex < 0) return;
-            int target = presets[limitCombo.SelectedIndex];
-            _ = Task.Run(async () =>
-            {
-                await ctx.Backend.ExecuteAsync(new SetCareLimitCommand(target)).ConfigureAwait(false);
-                limitCombo.DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (limitCombo.SelectedIndex != PresetIndex())
-                    {
-                        reverting = true;
-                        limitCombo.SelectedIndex = PresetIndex();
-                        reverting = false;
-                    }
-                    rebuild();
-                });
-            });
-        };
-        stack.Children.Add(Win11Ui.Card(
-            Loc.T("settings.battery.care.limit"),
-            Loc.T("settings.battery.care.limit.desc"),
-            Win11Ui.WithCapabilityIndicator(limitCombo, careState, "Battery Care charge threshold is not supported by this laptop's firmware.", careOverridden),
-            FluentRegularIcon.BatterySaver));
-
-        string hintKey = cfg.CareLimitPercent switch
-        {
-            <= 50 => "settings.battery.care.hint.low",
-            <= 70 => "settings.battery.care.hint.mid",
-            _ => "settings.battery.care.hint.high",
-        };
-        stack.Children.Add(Win11Ui.Caption($"{Loc.T(hintKey)} {Loc.T("settings.battery.note")}"));
+            [sliderPanel],
+            FluentRegularIcon.BatteryCheckmark,
+            isExpanded: cfg.ChargeCareEnabled);
+        stack.Children.Add(careExpander);
 
         // Software threshold fallback
         if (cfg.ChargeLimitUnsupported)
         {
             stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.battery.soft")));
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.battery.soft.note"), InfoBarSeverity.Warning));
-            stack.Children.Add(Win11Ui.Card(Loc.T("settings.battery.soft.on"), Loc.T("settings.battery.soft.on.desc"),
-                Win11Ui.Switch(cfg.SoftChargeAlert, on =>
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await ctx.Backend.ExecuteAsync(new SetSoftChargeOptionsCommand(Enabled: on)).ConfigureAwait(false);
-                        wattLabel.DispatcherQueue.TryEnqueue(() => rebuild());
-                    });
-                }),
-                FluentRegularIcon.BatteryWarning));
-
+            stack.Children.Add(Win11Ui.Note(ForkLoc.T("ext.battery.soft.note"), InfoBarSeverity.Warning));
             int[] steps = [.. Enumerable.Range(0, 10).Select(i => 50 + i * 5)];
-            var softCombo = new ComboBox { MinWidth = 128, IsEnabled = cfg.SoftChargeAlert };
+            var softCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = cfg.SoftChargeAlert };
             foreach (int s in steps) softCombo.Items.Add($"{s}%");
             softCombo.SelectedIndex = Math.Max(0, Array.IndexOf(steps, Math.Clamp(cfg.SoftChargeLimitPercent, 50, 95)));
             softCombo.SelectionChanged += (_, _) =>
@@ -293,9 +464,18 @@ internal static class GeneralAndFeaturesPages
                 if (softCombo.SelectedIndex >= 0)
                     _ = ctx.Backend.ExecuteAsync(new SetSoftChargeOptionsCommand(LimitPercent: steps[softCombo.SelectedIndex]));
             };
+            var softSoundSwitch = Win11Ui.Switch(cfg.SoftChargeAlertSound, on => _ = ctx.Backend.ExecuteAsync(new SetSoftChargeOptionsCommand(AlertSound: on)), cfg.SoftChargeAlert);
+
+            stack.Children.Add(Win11Ui.Card(Loc.T("settings.battery.soft.on"), Loc.T("settings.battery.soft.on.desc"),
+                Win11Ui.Switch(cfg.SoftChargeAlert, on =>
+                {
+                    softCombo.IsEnabled = on;
+                    softSoundSwitch.IsEnabled = on;
+                    _ = ctx.Backend.ExecuteAsync(new SetSoftChargeOptionsCommand(Enabled: on));
+                }),
+                FluentRegularIcon.BatteryWarning));
             stack.Children.Add(Win11Ui.Card(Loc.T("settings.battery.soft.limit"), Loc.T("settings.battery.soft.limit.desc"), softCombo));
-            stack.Children.Add(Win11Ui.Card(Loc.T("settings.battery.soft.sound"), Loc.T("settings.battery.soft.sound.desc"),
-                Win11Ui.Switch(cfg.SoftChargeAlertSound, on => _ = ctx.Backend.ExecuteAsync(new SetSoftChargeOptionsCommand(AlertSound: on)), cfg.SoftChargeAlert)));
+            stack.Children.Add(Win11Ui.Card(Loc.T("settings.battery.soft.sound"), Loc.T("settings.battery.soft.sound.desc"), softSoundSwitch));
         }
 
         // Travel Mode (neatly tucked inside a Windows 11 SettingsExpander!)
@@ -303,7 +483,7 @@ internal static class GeneralAndFeaturesPages
         var trips = cfg.AvailableTravelChoices;
         int TripIndex() => Math.Max(0, trips.IndexOf(ctx.Store.Current.Config.TravelLimitPercent));
         bool tripReverting = false;
-        var tripCombo = new ComboBox { MinWidth = 128, IsEnabled = trips.Length > 1 };
+        var tripCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = trips.Length > 1 };
         foreach (int t in trips) tripCombo.Items.Add($"{t}%");
         tripCombo.SelectedIndex = TripIndex();
         tripCombo.SelectionChanged += (_, _) =>
@@ -355,9 +535,12 @@ internal static class GeneralAndFeaturesPages
         soundRow.Children.Add(soundBox);
         soundRow.Children.Add(browseBtn);
 
+        string travelHeaderDesc = cfg.TravelModeEnabled
+            ? $"{ForkLoc.T("ext.battery.travel.active")} · {ForkLoc.T("ext.battery.travel.desc")}"
+            : ForkLoc.T("ext.battery.travel.desc");
         stack.Children.Add(Win11Ui.ExpanderCard(
             Loc.T("settings.travel.limit"),
-            Loc.T("settings.travel.limit.desc"),
+            travelHeaderDesc,
             tripCombo,
             [
                 Win11Ui.ChildCard(Loc.T("settings.travel.sound"), Loc.T("settings.travel.sound.desc"),
@@ -370,12 +553,12 @@ internal static class GeneralAndFeaturesPages
             ],
             FluentRegularIcon.Airplane,
             isExpanded: cfg.TravelModeEnabled));
-        stack.Children.Add(Win11Ui.Caption(Loc.T("settings.travel.lock.note")));
+        stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.battery.travel.lock.note")));
 
-        // Charger OSD
-        stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.charger")));
+        // Charger pop-ups
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.battery.charger.group")));
         var (wattsState, wattsOverridden) = caps.ResolveFeature("AdapterWatts", r => r.AdapterWatts, overrides);
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.charger.watts"), Loc.T("settings.charger.watts.desc"),
+        stack.Children.Add(Win11Ui.Card(Loc.T("settings.charger.watts"), ForkLoc.T("ext.battery.charger.watts.desc"),
             Win11Ui.WithCapabilityIndicator(
                 Win11Ui.Switch(cfg.ChargerWattsOsd, on => _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(ShowWattsOsd: on))),
                 wattsState,
@@ -384,7 +567,7 @@ internal static class GeneralAndFeaturesPages
             FluentRegularIcon.PlugConnected));
 
         int[] thresholds = [0, 30, 45, 60, 90];
-        var weakCombo = new ComboBox { MinWidth = 136 };
+        var weakCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         foreach (int t in thresholds)
             weakCombo.Items.Add(t == 0 ? Loc.T("settings.act.none") : Loc.T("osd.charger.watts", t));
         weakCombo.SelectedIndex = Math.Max(0, Array.IndexOf(thresholds, cfg.WeakChargerWatts));
@@ -394,38 +577,6 @@ internal static class GeneralAndFeaturesPages
                 _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(WeakChargerWatts: thresholds[weakCombo.SelectedIndex]));
         };
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.charger.weak"), Loc.T("settings.charger.weak.desc"), weakCombo, FluentRegularIcon.BatteryWarning));
-
-        // Battery Health Report (loaded async off UI thread via backend)
-        var healthHost = new StackPanel { Spacing = 4 };
-        stack.Children.Add(healthHost);
-        _ = Task.Run(async () =>
-        {
-            var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
-            if (bat.HealthPercent is null && bat.Cycles is null && bat.DesignWh <= 0) return;
-            healthHost.DispatcherQueue.TryEnqueue(() =>
-            {
-                healthHost.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.battery.state")));
-                if (bat.HealthPercent is int hp)
-                {
-                    var (healthState, healthOverridden) = caps.ResolveFeature("BatteryHealth", r => r.BatteryHealth, overrides);
-                    healthHost.Children.Add(Win11Ui.Card(
-                        Loc.T("settings.battery.health"),
-                        Loc.T("settings.battery.health.desc"),
-                        Win11Ui.WithCapabilityIndicator(
-                            Win11Ui.ValueText($"{hp}%"),
-                            healthState,
-                            "Battery health (SOH) telemetry is not supported by this laptop's firmware.",
-                            healthOverridden)));
-                }
-                if (bat.Cycles is int cy)
-                    healthHost.Children.Add(Win11Ui.Card(Loc.T("settings.battery.cycles"), Loc.T("settings.battery.cycles.desc"), Win11Ui.ValueText($"{cy}")));
-                if (bat.DesignWh > 0 && bat.FullWh > 0)
-                {
-                    healthHost.Children.Add(Win11Ui.Card(Loc.T("settings.battery.capacity"), Loc.T("settings.battery.capacity.desc"),
-                        Win11Ui.ValueText(Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh))));
-                }
-            });
-        });
 
         var cleanup = new DisposableAction(() =>
         {

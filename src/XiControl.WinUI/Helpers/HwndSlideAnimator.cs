@@ -23,7 +23,6 @@ public sealed class HwndSlideAnimator : IDisposable
 
     private bool _running;
     private bool _disposed;
-    private int _stepQueued;
     private long _startTimestamp;
     private long _lastStepTimestamp;
     private double _durationMs;
@@ -355,7 +354,6 @@ public sealed class HwndSlideAnimator : IDisposable
         if (!_running) return;
         _running = false;
         _onCompleted = null;
-        Interlocked.Exchange(ref _stepQueued, 0);
         CompositionTarget.Rendering -= OnVSyncFrame;
         _watchdogTimer.Stop();
     }
@@ -368,22 +366,8 @@ public sealed class HwndSlideAnimator : IDisposable
             return;
         }
 
-        if (_anchorBottom)
-        {
-            // Post SetWindowPos immediately after CompositionTarget.Rendering so WM_SIZE -> XAML layout -> DComp commit align in the same VSync
-            if (Interlocked.CompareExchange(ref _stepQueued, 1, 0) != 0)
-                return;
-            if (!_dispatcher.TryEnqueue(DispatcherQueuePriority.High, () =>
-                {
-                    Interlocked.Exchange(ref _stepQueued, 0);
-                    StepFrame();
-                }))
-            {
-                Interlocked.Exchange(ref _stepQueued, 0);
-            }
-            return;
-        }
-
+        // Run SetWindowPos + synced RootBorder height update directly inside CompositionTarget.Rendering
+        // so WM_SIZE, XAML layout, and the DComp commit stay locked to the same VSync frame.
         StepFrame();
     }
 
