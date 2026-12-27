@@ -26,14 +26,17 @@ internal static class GeneralAndFeaturesPages
         // Appearance & Language
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.appearance")));
 
-        var langs = caps.AvailableLanguages;
+        var langs = caps.AvailableLanguages
+            .OrderBy(l => LanguageDisplayOrder(l.Culture))
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         string curCulture = cfg.Language;
         int curIdx = 0;
         for (int i = 0; i < langs.Length; i++)
             if (string.Equals(langs[i].Culture, curCulture, StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
 
-        var langCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
-        foreach (var l in langs) langCombo.Items.Add(l.Name);
+        var langCombo = new ComboBox { MinWidth = Win11Ui.ComboWideWidth };
+        foreach (var l in langs) langCombo.Items.Add(FormatLanguageLabel(l.Culture, l.Name));
         langCombo.SelectedIndex = curIdx;
         langCombo.SelectionChanged += (_, _) =>
         {
@@ -257,6 +260,16 @@ internal static class GeneralAndFeaturesPages
         var healthLoading = Win11Ui.Caption(ForkLoc.T("ext.battery.health.loading"));
         healthHost.Children.Add(healthLoading);
         stack.Children.Add(healthHost);
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.battery.usage.title"),
+            ForkLoc.T("ext.winsettings.battery.usage.desc"),
+            FluentRegularIcon.Pulse,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:batterysaver-usagedetails")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.battery.saver.title"),
+            ForkLoc.T("ext.winsettings.battery.saver.desc"),
+            FluentRegularIcon.BatterySaver,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:batterysaver")));
 
         bool disposed = false;
         var dq = stack.DispatcherQueue;
@@ -585,4 +598,35 @@ internal static class GeneralAndFeaturesPages
         });
         return new SettingsPageView(stack, cleanup);
     }
+
+    private static int LanguageDisplayOrder(string culture) => culture.ToLowerInvariant() switch
+    {
+        "en" => 1,
+        "en-gb" => 2,
+        "fr" => 3,
+        "es" => 4,
+        "es-419" => 5,
+        "de" => 6,
+        "zh" => 7,
+        "zh-hant" => 8,
+        "ja" => 9,
+        "ko" => 10,
+        "pt-br" => 11,
+        "pt-pt" => 12,
+        "it" => 13,
+        "ru" => 14,
+        "pl" => 15,
+        "tr" => 16,
+        "hi" => 17,
+        "id" => 18,
+        _ => 100,
+    };
+
+    private static string FormatLanguageLabel(string culture, string rawName) => culture.ToLowerInvariant() switch
+    {
+        "en" => "English (US)",
+        "zh" => "简体中文",
+        "es" => "Español (España)",
+        _ => rawName,
+    };
 }

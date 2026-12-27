@@ -40,7 +40,7 @@ try {
     }
 
     $appVersion = (Get-Item $exePath).VersionInfo.ProductVersion
-    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.10.0' }
+    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.11.0' }
 
     Write-Host '[2/5] Packing payload.zip (excluding *.pdb)...' -ForegroundColor Cyan
     if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }

@@ -45,6 +45,11 @@ internal static class DriversPage
             });
         };
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.drivers.check"), FormatStatusText(r), checkBtn, FluentRegularIcon.WrenchScrewdriver));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.update.title"),
+            ForkLoc.T("ext.winsettings.update.desc"),
+            FluentRegularIcon.ArrowSync,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:windowsupdate")));
 
         // Xiaomi OEM Windows Services
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.drivers.oem.group")));

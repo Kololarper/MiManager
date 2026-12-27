@@ -1,18 +1,17 @@
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
 using XiControl.Contracts;
 using XiControl.Extensions;
-using XiControl.Host;
 using XiControl.Localization;
 using XiControl.Services;
 using XiControl.SystemIntegration;
 using XiControl.WinUI.Controls;
-using XiControl.WinUI.Controls.Reorder;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
 using XiControl.Wmi;
@@ -20,71 +19,14 @@ using XiControl.Wmi;
 namespace XiControl.WinUI.Views.Settings.Pages;
 
 /// <summary>
-/// Mi Manager 0.2.0 Windows 11 Settings <c>Home</c> dashboard:
-/// - Live Device Hero Card (Mi Manager icon, live telemetry strip, mode/battery status, Quick Settings &amp; Monitor actions)
-/// - Dynamic Contextual Recommendations based on device configuration and state
-/// - Visual Drag-and-Drop Dashboard Customisation directly on cards (drag to reorder, × to remove, drag/click chips to add)
-/// - Optional system info &amp; shortcuts card (Drivers &amp; About)
-/// - Responsive 2-column to 1-column layout
+/// Calm, OEM-style Mi Manager 0.11.0 Home page inspired by the Microsoft Surface App and Samsung Settings:
+/// - Borderless hero directly over seamless Mica with device render (<see cref="DeviceModelCatalog"/>), model metadata, live battery line &amp; quick actions
+/// - Optional single quiet recommendation banner (hidden when everything looks good)
+/// - Focused primary hardware controls (Performance Mode, Battery Care, Auto Refresh Rate)
+/// - Battery health summary, Drivers &amp; updates shortcut, and expandable Device Specifications.
 /// </summary>
 internal static class HomePage
 {
-    private sealed record CardMeta(string Id, string TitleKey, FluentRegularIcon Icon);
-
-    private static readonly CardMeta[] AllCardCatalog =
-    [
-        new("recommendations", "ext.home.suggestions", FluentRegularIcon.Lightbulb),
-        new("power_controls", "ext.home.power", FluentRegularIcon.Gauge),
-        new("quick_links", "ext.home.recommended", FluentRegularIcon.Apps),
-        new("personalization", "ext.home.personalize", FluentRegularIcon.PaintBrush),
-        new("upstream_releases", "ext.home.system", FluentRegularIcon.ArrowSync),
-    ];
-
-    private static readonly string[] DefaultCardIds =
-    [
-        "recommendations",
-        "power_controls",
-        "quick_links",
-        "personalization",
-        "upstream_releases",
-    ];
-
-    private static Border BuildHomeDragGhost(string cardId, Windows.UI.Color accentColor, bool isDark)
-    {
-        var meta = AllCardCatalog.FirstOrDefault(c => c.Id == cardId);
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children =
-            {
-                FluentIcons.CreateRegularIcon(meta?.Icon ?? FluentRegularIcon.Apps, 15),
-                new TextBlock
-                {
-                    Text = meta is not null ? ForkLoc.T(meta.TitleKey) : cardId,
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-            },
-        };
-
-        var ghost = new Border
-        {
-            Padding = new Thickness(14, 9, 16, 9),
-            CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush(isDark
-                ? Windows.UI.Color.FromArgb(242, 38, 38, 42)
-                : Windows.UI.Color.FromArgb(246, 252, 252, 255)),
-            BorderBrush = new SolidColorBrush(accentColor),
-            BorderThickness = new Thickness(1.5),
-            Opacity = 0.94,
-            Child = row,
-        };
-        ghost.Measure(new Windows.Foundation.Size(340, 80));
-        return ghost;
-    }
-
     public static SettingsPageView Build(
         SettingsContext ctx,
         bool customizeMode,
@@ -92,994 +34,528 @@ internal static class HomePage
         Action<string> navigate,
         Action rebuild)
     {
-        var uiPrefs = ctx.UiPrefs;
-        var cleanupActions = new List<Action>();
+        _ = customizeMode;
+        _ = setCustomizeMode;
+
         int disposed = 0;
-
-        var rootGrid = new Grid();
+        var cleanupActions = new List<Action>();
         var stack = Win11Ui.CreatePageStack(ForkLoc.T("ext.nav.home"), showHeader: false);
-        var dragOverlay = new Canvas { IsHitTestVisible = false };
-        var bentoContainers = new List<Border>();
+        var dq = stack.DispatcherQueue;
 
-        void SyncCardSurfaces()
-        {
-            if (Volatile.Read(ref disposed) != 0) return;
-            bool dark = ThemeService.ResolveAppIsDark(uiPrefs.Current.AppTheme);
-            var bg = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush")
-                ?? new SolidColorBrush(dark
-                    ? Windows.UI.Color.FromArgb(14, 255, 255, 255)
-                    : Windows.UI.Color.FromArgb(185, 255, 255, 255));
-            var border = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush")
-                ?? new SolidColorBrush(dark
-                    ? Windows.UI.Color.FromArgb(20, 255, 255, 255)
-                    : Windows.UI.Color.FromArgb(18, 0, 0, 0));
-
-            foreach (var b in bentoContainers)
-            {
-                b.Background = bg;
-                b.BorderBrush = border;
-                b.BorderThickness = new Thickness(1);
-            }
-        }
-
-        // Top Page Title Row + Customize Dashboard Button
-        var titleGrid = new Grid
-        {
-            Margin = new Thickness(0, 0, 0, 10),
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
-        };
-        titleGrid.Children.Add(new TextBlock
-        {
-            Text = ForkLoc.T("ext.nav.home"),
-            FontSize = 28,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-
-        var custBtn = new Button
-        {
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Children =
-                {
-                    FluentIcons.CreateRegularIcon(customizeMode ? FluentRegularIcon.Checkmark : FluentRegularIcon.Edit, 14),
-                    new TextBlock { Text = ForkLoc.T(customizeMode ? "ext.home.customize.done" : "ext.home.customize"), FontSize = 12.5 },
-                },
-            },
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        custBtn.Click += (_, _) =>
-        {
-            setCustomizeMode(!customizeMode);
-            rebuild();
-        };
-        Grid.SetColumn(custBtn, 1);
-        titleGrid.Children.Add(custBtn);
-        stack.Children.Add(titleGrid);
-
-        // 1. Live Device Hero Banner
-        var initialSnap = ctx.Store.Current;
-        bool online = initialSnap.State.IsAcOnline;
-        string heroBattText = initialSnap.State.BatteryPercent is int pct ? $"{pct}%" : "—";
-        if (online) heroBattText += $" · {Loc.T("osd.charging")}";
-
-        var quickBtn = new Button
-        {
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Children =
-                {
-                    FluentIcons.CreateRegularIcon(FluentRegularIcon.PanelBottom, 14),
-                    new TextBlock { Text = ForkLoc.T("ext.home.quickpanel"), FontSize = 12.5 },
-                },
-            },
-        };
-        quickBtn.Click += (_, _) => ctx.Navigator.ToggleQuickPanel();
-
-        var monitorBtn = new Button
-        {
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Children =
-                {
-                    FluentIcons.CreateRegularIcon(FluentRegularIcon.Pulse, 14),
-                    new TextBlock { Text = ForkLoc.T("ext.home.monitor"), FontSize = 12.5 },
-                },
-            },
-        };
-        monitorBtn.Click += (_, _) => ctx.Navigator.ToggleMonitor();
-
-        var heroActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        heroActions.Children.Add(quickBtn);
-        heroActions.Children.Add(monitorBtn);
-
-        var heroModelText = new TextBlock
-        {
-            Text = initialSnap.Capabilities.DeviceModelLine ?? "Xiaomi Laptop",
-            FontSize = 18,
-            FontWeight = FontWeights.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        var heroSubText = new TextBlock
-        {
-            Text = initialSnap.Capabilities.BiosVersionLine is { } bios ? $"{bios}  ·  {heroBattText}" : heroBattText,
-            FontSize = 12.5,
-            Opacity = 0.78,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        var heroTelemetryText = new TextBlock
-        {
-            Text = "CPU —  ·  RAM —  ·  PWR —  ·  TMP —",
-            FontSize = 11.5,
-            Opacity = 0.68,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "mi-manager.png");
-        FrameworkElement heroBadge = File.Exists(iconPath)
-            ? new Image { Source = new BitmapImage(new Uri(iconPath)), Width = 48, Height = 48 }
-            : new Border
-            {
-                Width = 48,
-                Height = 48,
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(30, 0, 120, 212)),
-                Child = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 22),
-            };
-
-        var heroTextCol = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        heroTextCol.Children.Add(heroModelText);
-        heroTextCol.Children.Add(heroSubText);
-        heroTextCol.Children.Add(heroTelemetryText);
-
-        var heroGrid = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
-            RowDefinitions =
-            {
-                new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = GridLength.Auto },
-            },
-            ColumnSpacing = 16,
-            RowSpacing = 10,
-        };
-        Grid.SetColumn(heroBadge, 0); Grid.SetRow(heroBadge, 0);
-        Grid.SetColumn(heroTextCol, 1); Grid.SetRow(heroTextCol, 0);
-        Grid.SetColumn(heroActions, 2); Grid.SetRow(heroActions, 0);
-        heroGrid.Children.Add(heroBadge);
-        heroGrid.Children.Add(heroTextCol);
-        heroGrid.Children.Add(heroActions);
-
-        var heroCard = new Border
-        {
-            Padding = new Thickness(20, 16, 20, 16),
-            Margin = new Thickness(0, 0, 0, 10),
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
-            Child = heroGrid,
-        };
-        bentoContainers.Add(heroCard);
-        stack.Children.Add(heroCard);
-
-        // Live device telemetry updater via IHardwareBackend (ref-counted; drops to 0 Hz on HideToTray or navigation)
-        _ = ctx.Backend.ExecuteAsync(new RefreshHardwareStateCommand(SyncCareFromFirmware: false));
-
-        void ApplyHeroTelemetry(TelemetrySample snap)
-        {
-            if (Volatile.Read(ref disposed) != 0) return;
-            var cur = ctx.Store.Current;
-            bool isOn = cur.State.IsAcOnline;
-            string pStr = !float.IsNaN(snap.BatteryWatts) ? $"{MathF.Abs(snap.BatteryWatts):0.0}W" : "—";
-            string cStr = !float.IsNaN(snap.CpuPercent) ? $"{Math.Clamp(snap.CpuPercent, 0, 100):0}%" : "—";
-            string rStr = !float.IsNaN(snap.RamPercent) ? $"{Math.Clamp(snap.RamPercent, 0, 100):0}%" : "—";
-            string tStr = !float.IsNaN(snap.TempCelsius) ? $"{MathF.Round(snap.TempCelsius):0}°C" : "—";
-            int watts = isOn ? snap.AdapterWatts : 0;
-            PerfMode? mode = cur.State.ActivePerfMode;
-
-            stack.DispatcherQueue.TryEnqueue(() =>
-            {
-                if (Volatile.Read(ref disposed) != 0) return;
-                try
-                {
-                    var latest = ctx.Store.Current;
-                    var parts = new List<string>(3);
-                    if (latest.Capabilities.BiosVersionLine is { } biosLine) parts.Add(biosLine);
-                    if (mode is PerfMode pm && PerfModeInfo.LocalizationKey(pm) is string mk) parts.Add(Loc.T(mk));
-                    string batt = latest.State.BatteryPercent is int pct2 ? $"{pct2}%" : "—";
-                    if (isOn) batt += watts > 0 ? $" · {Loc.T("osd.charger.watts", watts)}" : $" · {Loc.T("osd.charging")}";
-                    parts.Add(batt);
-                    heroSubText.Text = string.Join("  ·  ", parts);
-                    heroTelemetryText.Text = $"CPU {cStr}  ·  RAM {rStr}  ·  PWR {pStr}  ·  TMP {tStr}";
-                }
-                catch { /* page unloaded */ }
-            });
-        }
-
-        var telemetrySubscription = ctx.Backend.SubscribeTelemetry(
-            "HomePage",
-            TelemetryFields.HomeDashboard,
-            TimeSpan.FromMilliseconds(2000),
-            ApplyHeroTelemetry);
-
-        // 2. Active Card Order + Responsive Bento Grid + Pointer-Driven Drag Controller
-        var activeCards = ResolveCardOrder(uiPrefs.Current);
-        bool isDark = ThemeService.ResolveAppIsDark(uiPrefs.Current.AppTheme);
-        var accentCol = ThemeService.GetWindowsAccentColor(isDark);
-
-        var bentoCol0 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        var bentoCol1 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        int cardRows = Math.Max(1, activeCards.Count);
-        var bento = new Grid
-        {
-            ColumnSpacing = 12,
-            RowSpacing = 12,
-            Background = new SolidColorBrush(Colors.Transparent),
-            ColumnDefinitions = { bentoCol0, bentoCol1 },
-        };
-        for (int r = 0; r < cardRows; r++)
-            bento.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var cardTargets = new List<(string Id, Border Visual)>();
-        Border? customizeStrip = null;
-        Border? insertBar = null;
-        SolidColorBrush? accentBrush = null;
-        SolidColorBrush? accentFill = null;
-        SolidColorBrush? dangerBorderBrush = null;
-        SolidColorBrush? dangerFillBrush = null;
-
-        void RemoveInsertBar()
-        {
-            if (insertBar is not null)
-            {
-                dragOverlay.Children.Remove(insertBar);
-                insertBar = null;
-            }
-        }
-
-        CanvasReorderController? reorderCtrl = null;
-        if (customizeMode)
-        {
-            reorderCtrl = new CanvasReorderController
-            {
-                OverlayCanvas = dragOverlay,
-                TargetPaddingDip = 6.0,
-                BuildGhost = id => BuildHomeDragGhost(id, accentCol, isDark),
-                GetTargets = () => [.. cardTargets.Select(c => new CanvasReorderTarget(c.Id, c.Visual, SplitHorizontally: false))],
-                GetRemoveZone = () => activeCards.Count > 1 ? customizeStrip : null,
-                GetTailZone = () => bento,
-                ApplyHoverVisuals = hit =>
-                {
-                    SyncCardSurfaces();
-                    RemoveInsertBar();
-
-                    accentBrush ??= new SolidColorBrush(accentCol);
-                    accentFill ??= new SolidColorBrush(Windows.UI.Color.FromArgb(isDark ? (byte)28 : (byte)24, accentCol.R, accentCol.G, accentCol.B));
-                    dangerBorderBrush ??= new SolidColorBrush(Windows.UI.Color.FromArgb(220, 224, 72, 72));
-                    dangerFillBrush ??= new SolidColorBrush(Windows.UI.Color.FromArgb(isDark ? (byte)36 : (byte)26, 224, 72, 72));
-
-                    if (hit.Kind == ReorderHitKind.RemoveZone && customizeStrip is not null)
-                    {
-                        customizeStrip.BorderBrush = dangerBorderBrush;
-                        customizeStrip.BorderThickness = new Thickness(2);
-                        customizeStrip.Background = dangerFillBrush;
-                    }
-                    else if (hit.Kind == ReorderHitKind.Target && hit.TargetId is { } dstId)
-                    {
-                        var match = cardTargets.FirstOrDefault(c => string.Equals(c.Id, dstId, StringComparison.OrdinalIgnoreCase));
-                        if (match.Visual is not null)
-                        {
-                            match.Visual.BorderBrush = accentBrush;
-                            match.Visual.BorderThickness = new Thickness(2);
-                            match.Visual.Background = accentFill;
-                        }
-
-                        if (hit.TargetBounds.Width > 0)
-                        {
-                            insertBar = new Border
-                            {
-                                Width = hit.TargetBounds.Width,
-                                Height = 3,
-                                CornerRadius = new CornerRadius(1.5),
-                                Background = accentBrush,
-                            };
-                            Canvas.SetLeft(insertBar, hit.TargetBounds.X);
-                            Canvas.SetTop(insertBar, hit.InsertAfter ? hit.TargetBounds.Bottom + 3 : Math.Max(0, hit.TargetBounds.Y - 6));
-                            dragOverlay.Children.Add(insertBar);
-                        }
-                    }
-                    else if (hit.Kind == ReorderHitKind.TailZone && cardTargets.Count > 0 && reorderCtrl is not null)
-                    {
-                        var lastRect = reorderCtrl.GetBoundsInOverlay(cardTargets[^1].Visual);
-                        if (lastRect.Width > 0)
-                        {
-                            insertBar = new Border
-                            {
-                                Width = lastRect.Width,
-                                Height = 3,
-                                CornerRadius = new CornerRadius(1.5),
-                                Background = accentBrush,
-                            };
-                            Canvas.SetLeft(insertBar, lastRect.X);
-                            Canvas.SetTop(insertBar, lastRect.Bottom + 4);
-                            dragOverlay.Children.Add(insertBar);
-                        }
-                    }
-                },
-                CommitDrop = (srcId, isAdd, hit) =>
-                {
-                    if (CanvasReorderEngine.TryApplyDrop(activeCards, srcId, isAdd, hit, minRemainingCount: 1))
-                    {
-                        SaveCards(uiPrefs, activeCards);
-                        rebuild();
-                    }
-                },
-            };
-
-            customizeStrip = BuildDragCustomizeStrip(uiPrefs, activeCards, rebuild, bentoContainers, isDark, reorderCtrl);
-            stack.Children.Add(customizeStrip);
-        }
-
-        var renderedCards = new List<Border>();
-        foreach (string cardId in activeCards)
-        {
-            (Border Box, UIElement? Shield) result = cardId switch
-            {
-                "recommendations" => BuildRecommendationsCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode, () => Volatile.Read(ref disposed) != 0),
-                "power_controls" => BuildPowerCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode, cleanupActions, () => Volatile.Read(ref disposed) != 0),
-                "quick_links" => BuildQuickLinksCard(navigate, rebuild, cardId, activeCards, uiPrefs, customizeMode),
-                "personalization" => BuildPersonalizationCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode),
-                "upstream_releases" => BuildSystemInfoCard(ctx, navigate, rebuild, cardId, activeCards, customizeMode),
-                _ => default,
-            };
-            if (result.Box is null) continue;
-
-            if (customizeMode && reorderCtrl is not null)
-            {
-                cardTargets.Add((cardId, result.Box));
-                reorderCtrl.Attach(result.Shield ?? result.Box, cardId, isAdd: false, visualToDim: result.Box);
-            }
-
-            bentoContainers.Add(result.Box);
-            renderedCards.Add(result.Box);
-            bento.Children.Add(result.Box);
-        }
-        stack.Children.Add(bento);
-
-        bool? wasNarrow = null;
-        void ApplyResponsiveLayout(double width)
-        {
-            if (width <= 1) return;
-            bool narrow = width < 680;
-            if (wasNarrow == narrow) return;
-            wasNarrow = narrow;
-
-            if (narrow)
-            {
-                Grid.SetRow(heroActions, 1);
-                Grid.SetColumn(heroActions, 0);
-                Grid.SetColumnSpan(heroActions, 3);
-                heroActions.HorizontalAlignment = HorizontalAlignment.Left;
-
-                bento.ColumnSpacing = 0;
-                bentoCol1.Width = new GridLength(0);
-                for (int i = 0; i < renderedCards.Count; i++)
-                {
-                    Grid.SetRow(renderedCards[i], i);
-                    Grid.SetColumn(renderedCards[i], 0);
-                }
-            }
-            else
-            {
-                Grid.SetRow(heroActions, 0);
-                Grid.SetColumn(heroActions, 2);
-                Grid.SetColumnSpan(heroActions, 1);
-                heroActions.HorizontalAlignment = HorizontalAlignment.Right;
-
-                bento.ColumnSpacing = 12;
-                bentoCol1.Width = new GridLength(1, GridUnitType.Star);
-                for (int i = 0; i < renderedCards.Count; i++)
-                {
-                    Grid.SetRow(renderedCards[i], i / 2);
-                    Grid.SetColumn(renderedCards[i], i % 2);
-                }
-            }
-        }
-        stack.SizeChanged += (_, e) => ApplyResponsiveLayout(e.NewSize.Width);
-
-        SyncCardSurfaces();
-        void OnThemeChanged() => stack.DispatcherQueue.TryEnqueue(SyncCardSurfaces);
-        ThemeService.AppThemeChanged += OnThemeChanged;
-
-        var pageCleanup = new DisposableAction(() =>
-        {
-            Interlocked.Exchange(ref disposed, 1);
-            ThemeService.AppThemeChanged -= OnThemeChanged;
-            telemetrySubscription.Dispose();
-            reorderCtrl?.Cancel();
-            RemoveInsertBar();
-            foreach (var actCleanup in cleanupActions)
-            {
-                try { actCleanup(); } catch { /* ignore */ }
-            }
-        });
-
-        stack.Unloaded += (_, _) => pageCleanup.Dispose();
-
-        rootGrid.Children.Add(stack);
-        rootGrid.Children.Add(dragOverlay);
-        return new SettingsPageView(rootGrid, pageCleanup);
-    }
-
-    private static Border BuildDragCustomizeStrip(
-        UiPreferencesService uiPrefs,
-        List<string> active,
-        Action rebuild,
-        List<Border> containers,
-        bool isDark,
-        CanvasReorderController? reorderCtrl)
-    {
-        var inner = new StackPanel { Spacing = 8 };
-
-        var topRow = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
-            ColumnSpacing = 12,
-        };
-        topRow.Children.Add(new TextBlock
-        {
-            Text = ForkLoc.T("ext.home.drag.hint"),
-            FontSize = 12.5,
-            Opacity = 0.80,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-
-        var resetBtn = new Button { Content = ForkLoc.T("ext.home.reset"), FontSize = 12 };
-        resetBtn.Click += (_, _) =>
-        {
-            SaveCards(uiPrefs, [.. DefaultCardIds]);
-            rebuild();
-        };
-        Grid.SetColumn(resetBtn, 1);
-        topRow.Children.Add(resetBtn);
-        inner.Children.Add(topRow);
-
-        var available = AllCardCatalog.Where(c => !active.Contains(c.Id, StringComparer.OrdinalIgnoreCase)).ToList();
-        if (available.Count > 0)
-        {
-            var chipsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            chipsRow.Children.Add(new TextBlock
-            {
-                Text = ForkLoc.T("ext.home.cards.add") + ":",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Opacity = 0.82,
-            });
-            var chipNormalBg = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush")
-                ?? new SolidColorBrush(isDark
-                    ? Windows.UI.Color.FromArgb(24, 255, 255, 255)
-                    : Windows.UI.Color.FromArgb(220, 255, 255, 255));
-            var chipHoverBg = Win11Ui.TryGetThemeBrush("SubtleFillColorSecondaryBrush")
-                ?? new SolidColorBrush(isDark
-                    ? Windows.UI.Color.FromArgb(40, 255, 255, 255)
-                    : Windows.UI.Color.FromArgb(245, 244, 244, 248));
-            var chipBorder = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush")
-                ?? new SolidColorBrush(isDark
-                    ? Windows.UI.Color.FromArgb(42, 255, 255, 255)
-                    : Windows.UI.Color.FromArgb(28, 0, 0, 0));
-
-            foreach (var meta in available)
-            {
-                string id = meta.Id;
-                var chip = new Border
-                {
-                    Padding = new Thickness(10, 6, 10, 6),
-                    CornerRadius = new CornerRadius(5),
-                    Background = chipNormalBg,
-                    BorderBrush = chipBorder,
-                    BorderThickness = new Thickness(1),
-                    Child = new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 6,
-                        Children =
-                        {
-                            FluentIcons.CreateRegularIcon(meta.Icon, 13),
-                            new TextBlock { Text = "+ " + ForkLoc.T(meta.TitleKey), FontSize = 12 },
-                        },
-                    },
-                };
-                chip.PointerEntered += (_, _) => chip.Background = chipHoverBg;
-                chip.PointerExited += (_, _) => chip.Background = chipNormalBg;
-
-                reorderCtrl?.Attach(chip, id, isAdd: true, visualToDim: chip, onClickWithoutDrag: () =>
-                {
-                    if (!active.Contains(id, StringComparer.OrdinalIgnoreCase))
-                    {
-                        active.Add(id);
-                        SaveCards(uiPrefs, active);
-                        rebuild();
-                    }
-                });
-                chipsRow.Children.Add(chip);
-            }
-
-            inner.Children.Add(new ScrollViewer
-            {
-                HorizontalScrollMode = ScrollMode.Enabled,
-                VerticalScrollMode = ScrollMode.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Content = chipsRow,
-            });
-        }
-
-        var box = new Border
-        {
-            Padding = new Thickness(16, 12, 16, 12),
-            Margin = new Thickness(0, 0, 0, 10),
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
-            Child = inner,
-        };
-        containers.Add(box);
-        return box;
-    }
-
-    private static List<string> ResolveCardOrder(UiPreferencesSnapshot prefs)
-    {
-        if (prefs.HomeCards is { Length: > 0 } saved)
-        {
-            var valid = new HashSet<string>(AllCardCatalog.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
-            var list = saved.Where(id => valid.Contains(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (list.Count > 0) return list;
-        }
-        return [.. DefaultCardIds];
-    }
-
-    private static void SaveCards(UiPreferencesService uiPrefs, List<string> cards) =>
-        uiPrefs.SetHomeCards(cards);
-
-    private static (Border Box, UIElement? Shield) BuildRecommendationsCard(
-        SettingsContext ctx, Action<string> navigate, Action rebuild,
-        string cardId, List<string> activeCards,
-        bool customizeMode, Func<bool> isDisposed)
-    {
+        var device = DeviceModelCatalog.ResolveCurrent();
+        var sys = SystemInfo.Current;
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
         var st = snap.State;
-        var prefs = ctx.UiPrefs.Current;
-        bool online = st.IsAcOnline;
 
-        bool miUnused = string.Equals(cfg.MiDoubleAction ?? "none", "none", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(cfg.MiHoldAction ?? "none", "none", StringComparison.OrdinalIgnoreCase);
-        bool qpDefault = prefs.QuickPanelModules is null or { Length: 0 };
-
-        var updateState = ctx.Updates.GetMiManagerState();
-        var upd = updateState.Release;
-        bool hasUpdate = updateState.Status == UpdateStatus.Available && upd is not null;
-
-        RecommendationContext MakeContext(int? brightnessPct, bool autoStart) => new(
-            ChargeCare: cfg.ChargeCareEnabled,
-            CarePercent: cfg.CareLimitPercent,
-            Online: online,
-            BrightnessPercent: brightnessPct,
-            BrightnessCapEnabled: cfg.BrightnessCapEnabled,
-            EnergySaverEcoSync: cfg.EnergySaverEcoSync,
-            CurrentMode: st.ActivePerfMode,
-            AutoStart: autoStart,
-            TouchpadFeature: cfg.TouchpadFeatureEnabled,
-            TouchpadEdgeSliders: cfg.TouchpadEdgeSlidersEnabled,
-            MiButtonUnused: miUnused,
-            QuickPanelDefault: qpDefault,
-            UpdateTag: hasUpdate ? upd!.Tag : null,
-            UpdateUrl: hasUpdate ? upd!.Url : null);
-
-        var itemsHost = new StackPanel { Spacing = 4 };
-        string? renderedIdsKey = null;
-
-        void PopulateRecommendations(RecommendationContext rctx)
+        // 1. Borderless OEM Hero directly over Mica
+        var heroGrid = new Grid
         {
-            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var recommendations = ctx.UiPrefs.EvaluateRecommendations(rctx, nowMs);
-            string nextKey = string.Join(",", recommendations.Select(r => r.Id)) + "|" + ctx.UiPrefs.HasActiveRecommendationDismissals(nowMs);
-            if (nextKey == renderedIdsKey) return;
-            renderedIdsKey = nextKey;
+            ColumnSpacing = 28,
+            RowSpacing = 12,
+            Margin = new Thickness(0, 6, 0, 14),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            itemsHost.Children.Clear();
-            foreach (var rec in recommendations)
+        FrameworkElement heroVisual;
+        if (!string.IsNullOrEmpty(device.ImagePath))
+        {
+            heroVisual = new Image
             {
-                string title = rec.ActionKind == "url" && rctx.UpdateTag is not null
-                    ? "Mi Manager " + rctx.UpdateTag
-                    : ForkLoc.T(rec.TitleKey);
-                string desc = rec.ActionKind == "url" && rctx.UpdateTag is not null
-                    ? string.Format(ForkLoc.T(rec.DescKey), rctx.UpdateTag)
-                    : ForkLoc.T(rec.DescKey);
-
-                Action onClick = rec.ActionKind switch
-                {
-                    "enable_care" => () => { _ = ctx.Backend.ExecuteAsync(new ToggleChargeCareCommand()); rebuild(); },
-                    "open_quicksettings" => () => ctx.Navigator.ToggleQuickPanel(),
-                    "url" => () => { if (!string.IsNullOrEmpty(rec.Arg)) DesktopLaunchService.OpenUrl(rec.Arg); },
-                    _ => () => { if (!string.IsNullOrEmpty(rec.Arg)) navigate(rec.Arg); },
-                };
-
-                var navCard = Win11Ui.NavCard(title, desc, MapRecommendationIcon(rec), onClick);
-
-                var weekItem = new MenuFlyoutItem
-                {
-                    Text = ForkLoc.T("ext.home.rec.dismiss.week"),
-                    Icon = FluentIcons.CreateRegularIcon(FluentRegularIcon.Clock, 16),
-                };
-                weekItem.Click += (_, _) =>
-                {
-                    ctx.UiPrefs.DismissRecommendationForOneWeek(rec.Id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                    rebuild();
-                };
-
-                var foreverItem = new MenuFlyoutItem
-                {
-                    Text = ForkLoc.T("ext.home.rec.dismiss.forever"),
-                    Icon = FluentIcons.CreateRegularIcon(FluentRegularIcon.Dismiss, 16),
-                };
-                foreverItem.Click += (_, _) =>
-                {
-                    ctx.UiPrefs.DismissRecommendationPermanently(rec.Id);
-                    rebuild();
-                };
-
-                var flyout = new MenuFlyout { Items = { weekItem, foreverItem } };
-                var moreBtn = new Button
-                {
-                    Width = 30,
-                    Height = 30,
-                    Padding = new Thickness(0),
-                    Background = new SolidColorBrush(Colors.Transparent),
-                    BorderThickness = new Thickness(0),
-                    CornerRadius = new CornerRadius(4),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Flyout = flyout,
-                    Opacity = 0.68,
-                    Content = FluentIcons.CreateRegularIcon(FluentRegularIcon.MoreHorizontal, 14),
-                };
-                ToolTipService.SetToolTip(moreBtn, ForkLoc.T("ext.home.rec.more"));
-
-                var row = new Grid
-                {
-                    ColumnSpacing = 4,
-                    ColumnDefinitions =
-                    {
-                        new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                        new ColumnDefinition { Width = GridLength.Auto },
-                    },
-                };
-                Grid.SetColumn(navCard, 0);
-                Grid.SetColumn(moreBtn, 1);
-                row.Children.Add(navCard);
-                row.Children.Add(moreBtn);
-                itemsHost.Children.Add(row);
-            }
-
-            if (itemsHost.Children.Count == 0)
-                itemsHost.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.home.suggestions.allgood")));
-
-            if (ctx.UiPrefs.HasActiveRecommendationDismissals(nowMs))
-            {
-                var resetBtn = new Button
-                {
-                    Content = ForkLoc.T("ext.home.rec.reset"),
-                    FontSize = 11.5,
-                    Padding = new Thickness(8, 3, 8, 3),
-                    Background = new SolidColorBrush(Colors.Transparent),
-                    BorderThickness = new Thickness(0),
-                    Opacity = 0.78,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                };
-                resetBtn.Click += (_, _) =>
-                {
-                    ctx.UiPrefs.ResetRecommendationDismissals();
-                    rebuild();
-                };
-                itemsHost.Children.Add(resetBtn);
-            }
+                Source = new BitmapImage(new Uri(device.ImagePath)),
+                Width = 232,
+                MaxHeight = 148,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
         }
-
-        PopulateRecommendations(MakeContext(st.ScreenBrightnessPercent, st.IsAutoStartEnabled));
-        _ = isDisposed;
-
-        return WrapBento(ForkLoc.T("ext.home.suggestions"), ForkLoc.T("ext.home.suggestions.desc"), FluentRegularIcon.Lightbulb,
-            [itemsHost], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
-    }
-
-    private static FluentRegularIcon MapRecommendationIcon(RecommendationItem rec) => rec.Id switch
-    {
-        "care_enable" or "care_limit_ac" => FluentRegularIcon.BatteryCheckmark,
-        "thermal_battery" => FluentRegularIcon.Gauge,
-        "brightness_battery" => FluentRegularIcon.BrightnessHigh,
-        "energy_saver_sync" => FluentRegularIcon.BatterySaver,
-        "mi_button_setup" => FluentRegularIcon.MiButton,
-        "quick_settings_custom" => FluentRegularIcon.Settings,
-        "touchpad_edges" => FluentRegularIcon.SlideSize,
-        "autostart_enable" => FluentRegularIcon.Power,
-        _ when rec.Id.StartsWith("update_", StringComparison.OrdinalIgnoreCase) => FluentRegularIcon.ArrowSync,
-        _ => FluentRegularIcon.Lightbulb,
-    };
-
-    private static (Border Box, UIElement? Shield) BuildPowerCard(
-        SettingsContext ctx, Action<string> navigate, Action rebuild,
-        string cardId, List<string> activeCards,
-        bool customizeMode, List<Action> cleanupActions, Func<bool> isDisposed)
-    {
-        var snap = ctx.Store.Current;
-        var cfg = snap.Config;
-        var liveVisibleModes = snap.State.VisiblePerfModes;
-
-        var modeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
-        bool suppressModeChange = false;
-
-        void SyncModeCombo(HardwareStateSnapshot st)
+        else
         {
-            suppressModeChange = true;
-            try
+            heroVisual = new Border
             {
-                if (!liveVisibleModes.SequenceEqual(st.VisiblePerfModes)
-                    || (modeCombo.Items.Count == 0 && st.VisiblePerfModes.Length > 0))
-                {
-                    liveVisibleModes = st.VisiblePerfModes;
-                    modeCombo.Items.Clear();
-                    foreach (var m in liveVisibleModes)
-                        modeCombo.Items.Add(Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto"));
-                }
-
-                int idx = st.ActivePerfMode is PerfMode cur ? liveVisibleModes.IndexOf(cur) : -1;
-                if (modeCombo.SelectedIndex != idx)
-                    modeCombo.SelectedIndex = idx;
-            }
-            finally
-            {
-                suppressModeChange = false;
-            }
+                Width = 104,
+                Height = 104,
+                CornerRadius = new CornerRadius(14),
+                Background = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush"),
+                BorderBrush = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                Child = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 46),
+            };
         }
+        heroGrid.Children.Add(heroVisual);
 
-        SyncModeCombo(snap.State);
-        modeCombo.SelectionChanged += (_, _) =>
+        var heroInfo = new StackPanel
         {
-            if (suppressModeChange || modeCombo.SelectedIndex < 0 || modeCombo.SelectedIndex >= liveVisibleModes.Length) return;
-            _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(liveVisibleModes[modeCombo.SelectedIndex]));
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
-        bool suppressCare = false;
-        var careSwitch = Win11Ui.Switch(cfg.ChargeCareEnabled, on =>
+        heroInfo.Children.Add(new TextBlock
         {
-            if (!suppressCare && on != ctx.Store.Current.Config.ChargeCareEnabled)
-                _ = ctx.Backend.ExecuteAsync(new SetChargeCareCommand(on));
-        });
-        bool suppressEs = false;
-        var esSwitch = Win11Ui.Switch(snap.State.IsEnergySaverActive, on =>
-        {
-            if (!suppressEs)
-                _ = ctx.Backend.ExecuteAsync(new SetEnergySaverCommand(on));
+            Text = device.DisplayName,
+            FontSize = 28,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
         });
 
-        SettingsCardControl? careCard = null;
-        var dq = modeCombo.DispatcherQueue;
-        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        var metaParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(sys.Board)) metaParts.Add(sys.Board);
+        if (!string.IsNullOrWhiteSpace(sys.Bios)) metaParts.Add($"BIOS {sys.Bios}");
+        if (metaParts.Count > 0)
         {
-            if (isDisposed()) return;
-            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config)) == 0) return;
-            dq.TryEnqueue(() =>
+            heroInfo.Children.Add(new TextBlock
             {
-                if (isDisposed()) return;
-                try
-                {
-                    SyncModeCombo(next.State);
-                    careCard?.SetTitle($"{ForkLoc.T("ext.home.care")} ({next.Config.CareLimitPercent}%)");
-
-                    suppressCare = true;
-                    if (careSwitch.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
-                    else careSwitch.IsOn = next.Config.ChargeCareEnabled;
-
-                    suppressEs = true;
-                    if (esSwitch.Tag is Action<bool> setEs) setEs(next.State.IsEnergySaverActive);
-                    else esSwitch.IsOn = next.State.IsEnergySaverActive;
-                }
-                catch { /* unloaded */ }
-                finally { suppressCare = false; suppressEs = false; }
+                Text = string.Join(" · ", metaParts),
+                FontSize = 12.5,
+                Foreground = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             });
         }
-        ctx.Store.Changed += OnStoreChanged;
-        cleanupActions.Add(() => ctx.Store.Changed -= OnStoreChanged);
 
-        careCard = Win11Ui.Card($"{ForkLoc.T("ext.home.care")} ({cfg.CareLimitPercent}%)", null, careSwitch, FluentRegularIcon.BatteryCheckmark);
-
-        return WrapBento(ForkLoc.T("ext.home.power"), ForkLoc.T("ext.home.power.desc"), FluentRegularIcon.Gauge,
-        [
-            Win11Ui.Card(ForkLoc.T("ext.home.mode"), null, modeCombo, FluentRegularIcon.Gauge),
-            careCard,
-            Win11Ui.Card(ForkLoc.T("ext.perf.energysaver.label"), null, esSwitch, FluentRegularIcon.BatterySaver),
-            Win11Ui.NavCard(Loc.T("settings.tab.perf"), Loc.T("settings.perf.sub"), FluentRegularIcon.TopSpeed, () => navigate("perf")),
-        ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
-    }
-
-    private static (Border Box, UIElement? Shield) BuildQuickLinksCard(
-        Action<string> navigate, Action rebuild,
-        string cardId, List<string> activeCards, UiPreferencesService uiPrefs, bool customizeMode) =>
-        WrapBento(ForkLoc.T("ext.home.recommended"), ForkLoc.T("ext.home.recommended.desc"), FluentRegularIcon.Apps,
-        [
-            Win11Ui.NavCard(Loc.T("settings.tab.battery"), Loc.T("settings.battery.care.limit"), FluentRegularIcon.BatteryCharge, () => navigate("battery")),
-            Win11Ui.NavCard(Loc.T("settings.tab.display"), Loc.T("settings.bright.cap"), FluentRegularIcon.Laptop, () => navigate("display")),
-            Win11Ui.NavCard(Loc.T("settings.tab.touchpad"), Loc.T("settings.touchpad.edges"), FluentRegularIcon.TapSingle, () => navigate("touchpad")),
-            Win11Ui.NavCard(Loc.T("settings.tab.keys"), Loc.T("settings.keys.mi"), FluentRegularIcon.Keyboard, () => navigate("keys")),
-        ], cardId, activeCards, uiPrefs, rebuild, customizeMode);
-
-    private static (Border Box, UIElement? Shield) BuildPersonalizationCard(
-        SettingsContext ctx, Action<string> navigate, Action rebuild,
-        string cardId, List<string> activeCards, bool customizeMode)
-    {
-        var cfg = ctx.Store.Current.Config;
-        var prefs = ctx.UiPrefs.Current;
-
-        string[] appThemeValues = ["system", "dark", "light"];
-        var appThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
-        appThemeCombo.Items.Add(Loc.T("theme.system"));
-        appThemeCombo.Items.Add(Loc.T("theme.dark"));
-        appThemeCombo.Items.Add(Loc.T("theme.light"));
-        int curAppTheme = Array.IndexOf(appThemeValues, (prefs.AppTheme ?? "system").ToLowerInvariant());
-        appThemeCombo.SelectedIndex = curAppTheme < 0 ? 0 : curAppTheme;
-        appThemeCombo.SelectionChanged += (_, _) =>
+        var battIcon = new FontIcon
         {
-            if (appThemeCombo.SelectedIndex >= 0)
+            FontSize = 15,
+            Foreground = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var battText = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        heroInfo.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 2, 0, 4),
+            Children = { battIcon, battText },
+        });
+
+        var qsBtn = new Button
+        {
+            Content = new StackPanel
             {
-                ctx.UiPrefs.SetAppTheme(appThemeValues[appThemeCombo.SelectedIndex]);
-                ThemeService.NotifyAppThemeChanged();
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    FluentIcons.CreateRegularIcon(FluentRegularIcon.PanelBottom, 15),
+                    new TextBlock { Text = ForkLoc.T("ext.home.quickpanel"), FontSize = 13 },
+                },
+            },
+            Style = Application.Current.Resources.TryGetValue("AccentButtonStyle", out var abs) && abs is Style accStyle ? accStyle : null,
+            Padding = new Thickness(14, 6, 14, 6),
+            CornerRadius = new CornerRadius(4),
+        };
+        qsBtn.Click += (_, _) => ctx.Navigator.ToggleQuickPanel();
+
+        var monBtn = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    FluentIcons.CreateRegularIcon(FluentRegularIcon.Pulse, 15),
+                    new TextBlock { Text = ForkLoc.T("ext.home.monitor"), FontSize = 13 },
+                },
+            },
+            Padding = new Thickness(14, 6, 14, 6),
+            CornerRadius = new CornerRadius(4),
+        };
+        monBtn.Click += (_, _) => ctx.Navigator.ToggleMonitor();
+
+        heroInfo.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 4, 0, 0),
+            Children = { qsBtn, monBtn },
+        });
+
+        Grid.SetColumn(heroInfo, 1);
+        heroGrid.Children.Add(heroInfo);
+        stack.Children.Add(heroGrid);
+
+        // Responsive collapse for narrow window widths (< 640 DIP)
+        void UpdateHeroLayout()
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            bool compact = stack.ActualWidth > 0 && stack.ActualWidth < 580;
+            if (compact)
+            {
+                heroGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+                heroGrid.ColumnDefinitions[1].Width = new GridLength(0);
+                if (heroGrid.RowDefinitions.Count < 2)
+                {
+                    heroGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    heroGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                }
+                Grid.SetRow(heroVisual, 0); Grid.SetColumn(heroVisual, 0);
+                Grid.SetRow(heroInfo, 1); Grid.SetColumn(heroInfo, 0);
+                heroInfo.HorizontalAlignment = HorizontalAlignment.Center;
             }
-        };
-
-        string?[] flyoutThemeValues = ["system", null, "light"];
-        var flyoutThemeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
-        flyoutThemeCombo.Items.Add(Loc.T("theme.system"));
-        flyoutThemeCombo.Items.Add(Loc.T("theme.dark"));
-        flyoutThemeCombo.Items.Add(Loc.T("theme.light"));
-        int curFlyoutTheme = cfg.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme.ToLowerInvariant());
-        flyoutThemeCombo.SelectedIndex = curFlyoutTheme < 0 ? 1 : curFlyoutTheme;
-        flyoutThemeCombo.SelectionChanged += (_, _) =>
-        {
-            if (flyoutThemeCombo.SelectedIndex >= 0)
-                _ = ctx.Backend.ExecuteAsync(new SetFlyoutThemeCommand(flyoutThemeValues[flyoutThemeCombo.SelectedIndex]));
-        };
-
-        return WrapBento(ForkLoc.T("ext.home.personalize"), ForkLoc.T("ext.home.personalize.desc"), FluentRegularIcon.PaintBrush,
-        [
-            Win11Ui.Card(ForkLoc.T("ext.settings.apptheme"), null, appThemeCombo, FluentRegularIcon.DarkTheme),
-            Win11Ui.Card(ForkLoc.T("ext.pers.flyouttheme"), null, flyoutThemeCombo, FluentRegularIcon.Color),
-            Win11Ui.NavCard(ForkLoc.T("ext.nav.personalization"), ForkLoc.T("ext.nav.personalization.sub"), FluentRegularIcon.Globe, () => navigate("personalization")),
-        ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
-    }
-
-    private static (Border Box, UIElement? Shield) BuildSystemInfoCard(
-        SettingsContext ctx, Action<string> navigate, Action rebuild,
-        string cardId, List<string> activeCards, bool customizeMode)
-    {
-        string ver = typeof(HomePage).Assembly.GetName().Version is { } v
-            ? (v.Revision > 0 ? v.ToString(4) : v.ToString(3))
-            : "0.10.0";
-
-        return WrapBento(ForkLoc.T("ext.home.system"), ForkLoc.T("ext.home.system.desc"), FluentRegularIcon.ArrowSync,
-        [
-            Win11Ui.NavCard(Loc.T("settings.tab.drivers"), Loc.T("settings.drivers.sub"), FluentRegularIcon.WrenchScrewdriver, () => navigate("drivers")),
-            Win11Ui.NavCard(Loc.T("settings.tab.about"), $"Mi Manager {ver} · GPL-3.0", FluentRegularIcon.Info, () => navigate("about")),
-        ], cardId, activeCards, ctx.UiPrefs, rebuild, customizeMode);
-    }
-
-    private static (Border Box, UIElement? Shield) WrapBento(
-        string title, string subtitle, FluentRegularIcon bentoIcon, IEnumerable<UIElement> body,
-        string cardId, List<string> activeCards, UiPreferencesService uiPrefs, Action rebuild, bool customizeMode)
-    {
-        var hdrGrid = new Grid
-        {
-            Margin = new Thickness(0, 0, 0, 10),
-            ColumnDefinitions =
+            else
             {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
-            ColumnSpacing = 12,
-        };
+                heroGrid.RowDefinitions.Clear();
+                heroGrid.ColumnDefinitions[0].Width = GridLength.Auto;
+                heroGrid.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+                Grid.SetRow(heroVisual, 0); Grid.SetColumn(heroVisual, 0);
+                Grid.SetRow(heroInfo, 0); Grid.SetColumn(heroInfo, 1);
+                heroInfo.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+        }
+        stack.SizeChanged += (_, _) => UpdateHeroLayout();
 
-        var icon = FluentIcons.CreateRegularIcon(bentoIcon, 20);
-        hdrGrid.Children.Add(icon);
+        // 2. Single quiet conditional recommendation (renders nothing when everything looks good)
+        var recHost = new StackPanel { Spacing = 0 };
+        stack.Children.Add(recHost);
 
-        var titleStack = new StackPanel
+        void PopulateRecommendation(BackendSnapshot cur)
         {
-            Spacing = 1,
-            Children =
-            {
-                new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold },
-                new TextBlock { Text = subtitle, FontSize = 12, Opacity = 0.70, TextWrapping = TextWrapping.Wrap },
-            },
-        };
-        Grid.SetColumn(titleStack, 1);
-        hdrGrid.Children.Add(titleStack);
+            recHost.Children.Clear();
+            var updState = ctx.Updates.GetMiManagerState();
+            var upd = updState.Release;
+            bool hasUpd = updState.Status == UpdateStatus.Available && upd is not null;
+            bool miUnused = string.Equals(cur.Config.MiDoubleAction ?? "none", "none", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(cur.Config.MiHoldAction ?? "none", "none", StringComparison.OrdinalIgnoreCase);
+            bool qpDefault = ctx.UiPrefs.Current.QuickPanelModules is not { Length: > 0 };
 
-        var inner = new StackPanel { Spacing = 4 };
-        inner.Children.Add(hdrGrid);
-        foreach (var el in body)
-            inner.Children.Add(el);
+            var rctx = new RecommendationContext(
+                ChargeCare: cur.Config.ChargeCareEnabled,
+                CarePercent: cur.Config.CareLimitPercent,
+                Online: cur.State.IsAcOnline,
+                BrightnessPercent: cur.State.ScreenBrightnessPercent,
+                BrightnessCapEnabled: cur.Config.BrightnessCapEnabled,
+                EnergySaverEcoSync: cur.Config.EnergySaverEcoSync,
+                CurrentMode: cur.State.ActivePerfMode,
+                AutoStart: cur.State.IsAutoStartEnabled,
+                TouchpadFeature: cur.Config.TouchpadFeatureEnabled,
+                TouchpadEdgeSliders: cur.Config.TouchpadEdgeSlidersEnabled,
+                MiButtonUnused: miUnused,
+                QuickPanelDefault: qpDefault,
+                UpdateTag: hasUpd ? upd!.Tag : null,
+                UpdateUrl: hasUpd ? upd!.Url : null);
 
-        if (!customizeMode)
-        {
-            var standardBox = new Border
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var recs = ctx.UiPrefs.EvaluateRecommendations(rctx, nowMs);
+            if (recs.Count == 0) return;
+
+            var rec = recs[0];
+            string title = rec.ActionKind == "url" && rctx.UpdateTag is not null
+                ? $"Mi Manager {rctx.UpdateTag}"
+                : ForkLoc.T(rec.TitleKey);
+            string desc = rec.ActionKind == "url" && rctx.UpdateTag is not null
+                ? $"Update {rctx.UpdateTag} is available on GitHub Releases."
+                : ForkLoc.T(rec.DescKey);
+
+            Action runAction = rec.ActionKind switch
             {
-                Padding = new Thickness(18, 16, 18, 16),
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                Child = inner,
+                "enable_care" => () => { _ = ctx.Backend.ExecuteAsync(new ToggleChargeCareCommand()); rebuild(); },
+                "open_quicksettings" => () => ctx.Navigator.ToggleQuickPanel(),
+                "url" => () => { if (!string.IsNullOrEmpty(rec.Arg)) DesktopLaunchService.OpenUrl(rec.Arg); },
+                _ => () => { if (!string.IsNullOrEmpty(rec.Arg)) navigate(rec.Arg); },
             };
-            return (standardBox, null);
+
+            var weekItem = new MenuFlyoutItem { Text = ForkLoc.T("ext.home.rec.dismiss.week"), Icon = FluentIcons.CreateRegularIcon(FluentRegularIcon.Clock, 16) };
+            weekItem.Click += (_, _) => { ctx.UiPrefs.DismissRecommendationForOneWeek(rec.Id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); rebuild(); };
+            var foreverItem = new MenuFlyoutItem { Text = ForkLoc.T("ext.home.rec.dismiss.forever"), Icon = FluentIcons.CreateRegularIcon(FluentRegularIcon.Dismiss, 16) };
+            foreverItem.Click += (_, _) => { ctx.UiPrefs.DismissRecommendationPermanently(rec.Id); rebuild(); };
+
+            var moreBtn = new Button
+            {
+                Width = 30,
+                Height = 30,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(4),
+                Content = FluentIcons.CreateRegularIcon(FluentRegularIcon.MoreHorizontal, 16),
+                Flyout = new MenuFlyout { Items = { weekItem, foreverItem } },
+            };
+            ToolTipService.SetToolTip(moreBtn, ForkLoc.T("ext.home.rec.more"));
+
+            var infoBar = new InfoBar
+            {
+                IsOpen = true,
+                IsClosable = false,
+                Severity = rec.Id == "thermal_battery" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+                Title = title,
+                Message = desc,
+                ActionButton = CreateActionBtn(
+                    rec.ActionKind == "enable_care" ? ForkLoc.T("ext.battery.care.title")
+                    : rec.ActionKind == "open_quicksettings" ? ForkLoc.T("ext.home.quickpanel")
+                    : ForkLoc.T("ext.qp.sub.launch"),
+                    runAction,
+                    primary: true),
+            };
+            var recRow = new Grid
+            {
+                ColumnSpacing = 6,
+                Margin = new Thickness(0, 0, 0, 6),
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                    new ColumnDefinition { Width = GridLength.Auto },
+                },
+            };
+            recRow.Children.Add(infoBar);
+            moreBtn.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(moreBtn, 1);
+            recRow.Children.Add(moreBtn);
+            recHost.Children.Add(recRow);
         }
 
-        var grip = FluentIcons.CreateRegularIcon(FluentRegularIcon.ReOrderDotsVertical, 16, opacity: 0.65);
-        grip.Margin = new Thickness(0, 0, 32, 0);
-        Grid.SetColumn(grip, 2);
-        hdrGrid.Children.Add(grip);
+        // 3. Primary OEM Controls
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.home.power")));
 
-        // Shield covers card body & header so inner toggles/combos never steal drag pointers;
-        // rmBtn sits ABOVE the shield so clicking × always removes immediately.
-        var shield = new Border { Background = new SolidColorBrush(Colors.Transparent) };
-        var rmBtn = new Button
+        var modeButtons = new List<(PerfMode Mode, Button Btn)>();
+        var modesRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var mode in st.VisiblePerfModes)
         {
-            Width = 28,
-            Height = 28,
-            Padding = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, -4, -4, 0),
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            IsEnabled = activeCards.Count > 1,
-            Content = FluentIcons.CreateRegularIcon(FluentRegularIcon.Dismiss, 12, opacity: activeCards.Count > 1 ? 0.85 : 0.3),
-        };
-        rmBtn.Click += (_, _) =>
-        {
-            if (activeCards.Count <= 1) return;
-            activeCards.Remove(cardId);
-            SaveCards(uiPrefs, activeCards);
-            rebuild();
-        };
+            var m = mode;
+            string lbl = Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto");
+            var btn = new Button
+            {
+                Content = lbl,
+                Padding = new Thickness(12, 5, 12, 5),
+                CornerRadius = new CornerRadius(4),
+                FontSize = 12.5,
+            };
+            btn.Click += (_, _) =>
+            {
+                SyncModeButtons(modeButtons, m, ctx.UiPrefs.Current.AppTheme);
+                _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(m));
+            };
+            AutomationProperties.SetName(btn, lbl);
+            modeButtons.Add((m, btn));
+            modesRow.Children.Add(btn);
+        }
+        var perfCard = Win11Ui.Card(ForkLoc.T("ext.home.mode"), null, modesRow, FluentRegularIcon.Gauge);
+        stack.Children.Add(perfCard);
 
-        var cardGrid = new Grid();
-        cardGrid.Children.Add(inner);
-        cardGrid.Children.Add(shield);
-        cardGrid.Children.Add(rmBtn);
-
-        var editBox = new Border
+        var careLimitBtn = new Button
         {
-            Padding = new Thickness(18, 16, 18, 16),
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
-            Child = cardGrid,
+            Content = $"{cfg.CareLimitPercent}%",
+            Padding = new Thickness(10, 4, 10, 4),
+            CornerRadius = new CornerRadius(4),
+            FontSize = 12.5,
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        return (editBox, shield);
+        careLimitBtn.Click += (_, _) => navigate("battery");
+        var careSwitch = Win11Ui.Switch(cfg.ChargeCareEnabled, on => { _ = ctx.Backend.ExecuteAsync(new SetChargeCareCommand(on)); });
+        var careRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { careLimitBtn, careSwitch },
+        };
+        var careCard = Win11Ui.Card(
+            ForkLoc.T("ext.battery.care.title"),
+            ForkLoc.T("ext.battery.care.desc"),
+            careRight,
+            FluentRegularIcon.BatteryCheckmark);
+        stack.Children.Add(careCard);
+
+        ToggleSwitch? hzSwitch = null;
+        SettingsCardControl? hzCard = null;
+        if (cfg.RefreshRateFeatureEnabled)
+        {
+            hzSwitch = Win11Ui.Switch(cfg.AutoRefreshRateEnabled, on => { _ = ctx.Backend.ExecuteAsync(new SetAutoRefreshRateCommand(on)); });
+            hzCard = Win11Ui.Card(
+                ForkLoc.T("ext.display.hz.auto"),
+                $"{cfg.AcRefreshRateHz} / {cfg.BatteryRefreshRateHz} Hz",
+                hzSwitch,
+                FluentRegularIcon.DesktopPulse);
+            stack.Children.Add(hzCard);
+        }
+
+        // 4. Device Status & Shortcuts
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.home.system")));
+
+        var healthCard = Win11Ui.NavCard(
+            Loc.T("settings.battery.health"),
+            ForkLoc.T("ext.battery.health.loading"),
+            FluentRegularIcon.BatteryCharge,
+            () => navigate("battery"));
+        stack.Children.Add(healthCard);
+
+        var initialUpd = ctx.Updates.GetMiManagerState();
+        string driversDesc = initialUpd.Status == UpdateStatus.Available && initialUpd.Release is { } rel
+            ? $"Mi Manager {rel.Tag} available"
+            : ForkLoc.T("ext.nav.system.sub");
+        stack.Children.Add(Win11Ui.NavCard(
+            ForkLoc.T("ext.nav.system"),
+            driversDesc,
+            FluentRegularIcon.ArrowSync,
+            () => navigate("drivers")));
+
+        // Expandable Device Specifications
+        var specItems = new List<UIElement>
+        {
+            Win11Ui.ChildCard(Loc.T("settings.about.model"), null, Win11Ui.ValueText(sys.ModelLine ?? device.DisplayName, selectable: true)),
+        };
+        if (!string.IsNullOrWhiteSpace(sys.Board))
+            specItems.Add(Win11Ui.ChildCard("Board", null, Win11Ui.ValueText(sys.Board, selectable: true)));
+        if (!string.IsNullOrWhiteSpace(sys.BiosLine))
+            specItems.Add(Win11Ui.ChildCard(Loc.T("settings.about.bios"), null, Win11Ui.ValueText(sys.BiosLine, selectable: true)));
+
+        if (!string.IsNullOrWhiteSpace(sys.Serial))
+        {
+            bool revealed = false;
+            var serialTxt = Win11Ui.ValueText(sys.SerialMasked ?? "••••", selectable: true);
+            var revealBtn = new Button { Content = Loc.T("settings.about.serial.show"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
+            revealBtn.Click += (_, _) =>
+            {
+                revealed = !revealed;
+                serialTxt.Text = revealed ? sys.Serial : (sys.SerialMasked ?? "••••");
+                revealBtn.Content = revealed ? ForkLoc.T("ext.about.serial.hide") : Loc.T("settings.about.serial.show");
+            };
+            var copyBtn = new Button { Content = ForkLoc.T("ext.about.serial.copy"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
+            copyBtn.Click += (_, _) =>
+            {
+                var pkg = new DataPackage();
+                pkg.SetText(sys.Serial);
+                Clipboard.SetContent(pkg);
+            };
+            specItems.Add(Win11Ui.ChildCard(
+                Loc.T("settings.about.serial"),
+                null,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { serialTxt, revealBtn, copyBtn } }));
+        }
+        var specsExpander = Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.sec.devicespecs"),
+            device.DisplayName,
+            headerRight: null,
+            specItems,
+            FluentRegularIcon.Info,
+            isExpanded: false);
+        stack.Children.Add(specsExpander);
+
+        // Live sync helpers
+        void SyncFromSnapshot(BackendSnapshot s)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            var c = s.Config;
+            var state = s.State;
+
+            battIcon.Glyph = state.IsAcOnline ? "\uEA93" : "\uE83F";
+            string pctStr = state.BatteryPercent is int pct ? $"{pct}%" : "—";
+            battText.Text = state.IsAcOnline
+                ? (state.AdapterWatts > 0 ? $"{pctStr} · {Loc.T("osd.charger.watts", state.AdapterWatts)}" : $"{pctStr} · {Loc.T("osd.charging")}")
+                : pctStr;
+
+            SyncModeButtons(modeButtons, state.ActivePerfMode, ctx.UiPrefs.Current.AppTheme);
+
+            if (careSwitch.IsOn != c.ChargeCareEnabled && careSwitch.Tag is Action<bool> setCare)
+                setCare(c.ChargeCareEnabled);
+            careLimitBtn.Content = $"{c.CareLimitPercent}%";
+
+            if (hzSwitch is not null && hzSwitch.IsOn != c.AutoRefreshRateEnabled && hzSwitch.Tag is Action<bool> setHz)
+                setHz(c.AutoRefreshRateEnabled);
+            if (hzCard is not null)
+                hzCard.SetDescription($"{c.AcRefreshRateHz} / {c.BatteryRefreshRateHz} Hz");
+        }
+
+        SyncFromSnapshot(snap);
+        PopulateRecommendation(snap);
+
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config | SnapshotChangeFlags.Capabilities)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                SyncFromSnapshot(next);
+                if ((flags & SnapshotChangeFlags.Config) != 0)
+                    PopulateRecommendation(next);
+            });
+        }
+
+        void OnThemeChanged() => dq.TryEnqueue(() =>
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            SyncModeButtons(modeButtons, ctx.Store.Current.State.ActivePerfMode, ctx.UiPrefs.Current.AppTheme);
+        });
+
+        ctx.Store.Changed += OnStoreChanged;
+        ThemeService.AppThemeChanged += OnThemeChanged;
+        cleanupActions.Add(() => ctx.Store.Changed -= OnStoreChanged);
+        cleanupActions.Add(() => ThemeService.AppThemeChanged -= OnThemeChanged);
+
+        // Async battery health summary
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
+                dq.TryEnqueue(() =>
+                {
+                    if (Volatile.Read(ref disposed) != 0) return;
+                    var parts = new List<string>();
+                    if (bat.HealthPercent is int hp) parts.Add($"{hp}%");
+                    if (bat.Cycles is int cy) parts.Add($"{cy} {Loc.T("settings.battery.cycles").ToLowerInvariant()}");
+                    if (bat.DesignWh > 0 && bat.FullWh > 0) parts.Add(Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh));
+                    healthCard.SetDescription(parts.Count > 0 ? string.Join(" · ", parts) : "—");
+                });
+            }
+            catch { /* non-fatal */ }
+        });
+
+        return new SettingsPageView(stack, new ActionDisposable(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            foreach (var a in cleanupActions)
+                a();
+        }));
+    }
+
+    private static void SyncModeButtons(List<(PerfMode Mode, Button Btn)> buttons, PerfMode? activeMode, string? appTheme)
+    {
+        var accent = ThemeService.GetWindowsAccentColor(ThemeService.ResolveAppIsDark(appTheme));
+        bool darkOnAccent = (0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B) > 145;
+        var accentBg = new SolidColorBrush(accent);
+        var accentFg = new SolidColorBrush(darkOnAccent ? Colors.Black : Colors.White);
+        var normalBg = Win11Ui.TryGetThemeBrush("ControlFillColorDefaultBrush");
+        var normalFg = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush");
+
+        foreach (var (m, btn) in buttons)
+        {
+            bool active = activeMode == m;
+            btn.Background = active ? accentBg : normalBg;
+            btn.Foreground = active ? accentFg : normalFg;
+            btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            AutomationProperties.SetItemStatus(btn, active ? "Selected" : "");
+        }
+    }
+
+    private static Button CreateActionBtn(string label, Action onClick, bool primary)
+    {
+        var btn = new Button
+        {
+            Content = label,
+            Padding = new Thickness(12, 4, 12, 4),
+            CornerRadius = new CornerRadius(4),
+            FontSize = 12,
+        };
+        if (primary && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var s) && s is Style st)
+            btn.Style = st;
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private sealed class ActionDisposable(Action onDispose) : IDisposable
+    {
+        private Action? _onDispose = onDispose;
+        public void Dispose() => Interlocked.Exchange(ref _onDispose, null)?.Invoke();
     }
 }

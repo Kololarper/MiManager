@@ -4,6 +4,7 @@ using XiControl.Config;
 using XiControl.Contracts;
 using XiControl.Extensions;
 using XiControl.Localization;
+using XiControl.Services;
 using XiControl.SystemIntegration;
 using XiControl.Ui;
 using XiControl.WinUI.Controls;
@@ -344,6 +345,17 @@ internal static class PerfAndDisplayPages
             stack.Children.Add(Win11Ui.Note(ForkLoc.T("ext.perf.winpower.blocked"), InfoBarSeverity.Warning, openDrivers));
         }
 
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.perf.power.title"),
+            ForkLoc.T("ext.winsettings.perf.power.desc"),
+            FluentRegularIcon.BatteryCharge,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:powersleep")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.battery.saver.title"),
+            ForkLoc.T("ext.winsettings.battery.saver.desc"),
+            FluentRegularIcon.BatterySaver,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:batterysaver")));
+
         // Power & sleep (Keep Awake / Owl moved here from System & drivers)
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.perf.sleep.group")));
         stack.Children.Add(Win11Ui.Card(
@@ -625,7 +637,27 @@ internal static class PerfAndDisplayPages
         }
 
         if ((cfg.BrightnessCapEnabled || cfg.AutoBrightnessEnabled) && st.IsAdaptiveBrightnessEnabledInWindows)
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.bright.adaptive"), InfoBarSeverity.Warning));
+        {
+            var openDisplayBtn = new Button { Content = ForkLoc.T("ext.winsettings.display.open") };
+            openDisplayBtn.Click += (_, _) => DesktopLaunchService.OpenWindowsSettings("ms-settings:display");
+            stack.Children.Add(Win11Ui.Note(Loc.T("settings.bright.adaptive"), InfoBarSeverity.Warning, openDisplayBtn));
+        }
+
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.display.hdr.title"),
+            ForkLoc.T("ext.winsettings.display.hdr.desc"),
+            FluentRegularIcon.Sparkle,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:display-hdr")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.display.nightlight.title"),
+            ForkLoc.T("ext.winsettings.display.nightlight.desc"),
+            FluentRegularIcon.WeatherMoon,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:nightlight")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.display.color.title"),
+            ForkLoc.T("ext.winsettings.display.color.desc"),
+            FluentRegularIcon.Color,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:display")));
 
         // Refresh Rate Section
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.hz.group")));
@@ -693,6 +725,17 @@ internal static class PerfAndDisplayPages
                     FluentRegularIcon.DesktopPulse));
             }
         }
+
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.display.adv.title"),
+            ForkLoc.T("ext.winsettings.display.adv.desc"),
+            FluentRegularIcon.Desktop,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:display-advanced")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.display.gfx.title"),
+            ForkLoc.T("ext.winsettings.display.gfx.desc"),
+            FluentRegularIcon.DeveloperBoard,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:display-advancedgraphics")));
 
         // Touchscreen control (moved here from System & drivers)
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.display.touch.group")));

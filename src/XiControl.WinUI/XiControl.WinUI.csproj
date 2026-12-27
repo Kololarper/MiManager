@@ -8,7 +8,7 @@
     <AssemblyName>MiManager</AssemblyName>
     <AssemblyTitle>Mi Manager</AssemblyTitle>
     <Product>Mi Manager</Product>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\mi-manager.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
@@ -35,6 +35,7 @@
     <Content Include="Assets\mi-manager.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\mi-manager.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Icons\**\*.svg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Devices\**\*.*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

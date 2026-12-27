@@ -4,6 +4,7 @@ using Windows.Storage.Pickers;
 using XiControl.Contracts;
 using XiControl.Extensions;
 using XiControl.Localization;
+using XiControl.Services;
 using XiControl.SystemIntegration;
 using XiControl.WinUI.Controls;
 using XiControl.WinUI.Helpers;
@@ -83,7 +84,17 @@ internal static class TouchpadAndKeysPages
         stack.Children.Add(Win11Ui.Caption(Loc.T("settings.touchpad.deadzone.note")));
 
         if (caps.PrecisionTouchpadAapDisabled == true)
-            stack.Children.Add(Win11Ui.Note(Loc.T("settings.touchpad.deadzone.aap"), InfoBarSeverity.Warning));
+        {
+            var openTouchpadBtn = new Button { Content = ForkLoc.T("ext.winsettings.touchpad.open") };
+            openTouchpadBtn.Click += (_, _) => DesktopLaunchService.OpenWindowsSettings("ms-settings:devices-touchpad");
+            stack.Children.Add(Win11Ui.Note(Loc.T("settings.touchpad.deadzone.aap"), InfoBarSeverity.Warning, openTouchpadBtn));
+        }
+
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.touchpad.title"),
+            ForkLoc.T("ext.winsettings.touchpad.desc"),
+            FluentRegularIcon.TapSingle,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:devices-touchpad")));
 
         // Edge sliders
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.touchpad.edges")));
@@ -292,6 +303,17 @@ internal static class TouchpadAndKeysPages
         AddSlot("settings.key.ai", "settings.key.ai.desc", KeySlot.AiKey, c => c.AiKeyAction, c => c.AiKeyCommand, FluentRegularIcon.Sparkle);
         AddSlot("settings.key.proj", "settings.key.proj.desc", KeySlot.ProjectionKey, c => c.ProjKeyAction, c => c.ProjKeyCommand, FluentRegularIcon.Desktop);
         AddSlot("settings.key.copilot", "settings.key.copilot.desc", KeySlot.CopilotKey, c => c.CopilotKeyAction, c => c.CopilotKeyCommand, FluentRegularIcon.BotSparkle);
+
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.keys.typing.title"),
+            ForkLoc.T("ext.winsettings.keys.typing.desc"),
+            FluentRegularIcon.Keyboard,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:typing")));
+        stack.Children.Add(Win11Ui.ExternalLinkCard(
+            ForkLoc.T("ext.winsettings.keys.a11y.title"),
+            ForkLoc.T("ext.winsettings.keys.a11y.desc"),
+            FluentRegularIcon.KeyCommand,
+            () => DesktopLaunchService.OpenWindowsSettings("ms-settings:easeofaccess-keyboard")));
 
         return stack;
     }

@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RootNamespace>XiControl</RootNamespace>
     <AssemblyName>XiControl.Core</AssemblyName>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <Product>Mi Manager</Product>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -48,6 +48,7 @@
     <EmbeddedResource Include="..\..\upstream\assets\sound\**\*.wav" LogicalName="sound.%(Filename).wav" />
     <EmbeddedResource Include="..\..\upstream\src\Localization\lang\*.json" LogicalName="lang.%(Filename).json" />
     <EmbeddedResource Include="Localization\lang\*.json" LogicalName="lang.%(Filename).json" />
+    <EmbeddedResource Include="Localization\ext\*.json" LogicalName="extlang.%(Filename).json" />
   </ItemGroup>
 
 </Project>

@@ -978,7 +978,7 @@ public sealed class DeveloperConsoleWindow : Window
             dryRunResult.Visibility = Visibility.Visible;
             try
             {
-                string rawVer = typeof(DeveloperConsoleWindow).Assembly.GetName().Version?.ToString(3) ?? "0.10.0";
+                string rawVer = typeof(DeveloperConsoleWindow).Assembly.GetName().Version?.ToString(3) ?? "0.11.0";
                 var curVer = UpdateSignatureVerifier.TryParseReleaseVersion(rawVer, out var pv, out _) ? pv : new Version(0, 9, 0, 0);
                 bool includePre = _ctx.UiPrefs.Current.IncludePreReleasesInUpdates;
                 var (upd, err) = await UpdateEngine.CheckForUpdateWithStatusAsync(curVer, includePre);

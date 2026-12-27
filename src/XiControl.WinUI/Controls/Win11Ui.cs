@@ -171,6 +171,17 @@ public static class Win11Ui
         UIElement? rightBadge = null)
         => new(title, description, rightBadge, glyph: null, isSubtleChild: false, onClick: onClick, actionGlyph: "\uE76C", customIcon: FluentIcons.CreateRegularIcon(icon, 20));
 
+    /// <summary>
+    /// Full-width Windows 11 Settings card that opens an external <c>ms-settings:</c> page,
+    /// using the <c>OpenInNewWindow</c> (<c>\uE8A7</c>) glyph on the right instead of an internal chevron.
+    /// </summary>
+    public static SettingsCardControl ExternalLinkCard(
+        string title,
+        string? description,
+        FluentRegularIcon icon,
+        Action onClick)
+        => new(title, description, rightControl: null, glyph: null, isSubtleChild: false, onClick: onClick, actionGlyph: "\uE8A7", customIcon: FluentIcons.CreateRegularIcon(icon, 20));
+
     public static SettingsCardControl ChildCard(string title, string? description = null, UIElement? rightControl = null)
         => new(title, description, rightControl, glyph: null, isSubtleChild: true);
 

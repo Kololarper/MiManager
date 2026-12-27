@@ -1,0 +1,26 @@
+{
+  "defaultAsset": "laptop_generic.png",
+  "models": [
+    {
+      "id": "xiaomi_book_pro_14",
+      "displayName": "Xiaomi Book Pro 14",
+      "boardCodes": ["TM2424"],
+      "namePatterns": ["Xiaomi Book Pro 14"],
+      "asset": "xiaomi_book_pro_14.png"
+    },
+    {
+      "id": "redmi_book_pro_14",
+      "displayName": "Redmi Book Pro 14",
+      "boardCodes": [],
+      "namePatterns": ["Redmi Book Pro 14", "Redmibook Pro 14", "Redmi Book 14"],
+      "asset": "laptop_generic.png"
+    },
+    {
+      "id": "redmi_book_pro_16",
+      "displayName": "Redmi Book Pro 16",
+      "boardCodes": [],
+      "namePatterns": ["Redmi Book Pro 16", "Redmibook Pro 16", "Redmi Book 16"],
+      "asset": "laptop_generic.png"
+    }
+  ]
+}

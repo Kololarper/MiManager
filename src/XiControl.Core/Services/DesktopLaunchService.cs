@@ -16,6 +16,34 @@ public static class DesktopLaunchService
         ShellOpen.OpenUrl(url);
     }
 
+    /// <summary>
+    /// Opens an allowlisted <c>ms-settings:</c> Windows 11 Settings URI via the unprivileged Explorer shell
+    /// (falling back to direct <see cref="Process.Start(ProcessStartInfo)"/> with <c>UseShellExecute</c>).
+    /// Rejects any non-<c>ms-settings:</c> scheme or unexpected characters.
+    /// </summary>
+    public static void OpenWindowsSettings(string uri)
+    {
+        if (string.IsNullOrWhiteSpace(uri)) return;
+        string trimmed = uri.Trim();
+        if (!trimmed.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) return;
+        string slug = trimmed["ms-settings:".Length..];
+        if (slug.Length == 0 || slug.Length > 64) return;
+        foreach (char c in slug)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c != '-')
+                return;
+        }
+
+        string safe = "ms-settings:" + slug.ToLowerInvariant();
+        try
+        {
+            if (ShellOpen.RunViaShell(safe, null, null))
+                return;
+            Process.Start(new ProcessStartInfo(safe) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Ex("DesktopLaunchService.OpenWindowsSettings", ex); }
+    }
+
     public static void OpenFolder(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;

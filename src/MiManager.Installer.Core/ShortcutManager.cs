@@ -53,6 +53,19 @@ public sealed class ComShortcutManager : IShortcutManager
                 _log.Warn($"Could not remove legacy shortcut '{legacyPath}': {ex.Message}");
             }
         }
+
+        NotifyShellIconCache();
+    }
+
+    private static void NotifyShellIconCache()
+    {
+        try
+        {
+            const int SHCNE_ASSOCCHANGED = 0x08000000;
+            const uint SHCNF_IDLIST = 0x0000;
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nint.Zero, nint.Zero);
+        }
+        catch { /* non-fatal */ }
     }
 
     public void RemoveAppShortcuts(UserSessionContext user)
@@ -97,6 +110,9 @@ public sealed class ComShortcutManager : IShortcutManager
             Marshal.ReleaseComObject(link);
         }
     }
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int wEventId, uint uFlags, nint dwItem1, nint dwItem2);
 
     [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellLinkW

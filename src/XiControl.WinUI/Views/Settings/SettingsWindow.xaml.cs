@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 using XiControl.Contracts;
 using XiControl.Extensions;
@@ -81,7 +80,6 @@ public sealed partial class SettingsWindow : Window
         {
             try { _appWindow.SetIcon(exeIcon); } catch { /* ignore */ }
         }
-        LoadTitleBarIcon();
         DeviceBadgeIconPresenter.Content = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 20);
 
         ApplyTheme();
@@ -106,13 +104,6 @@ public sealed partial class SettingsWindow : Window
         if (_allowRealClose || !IsWindowVisible) return;
         if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Capabilities)) != 0)
             RefreshDeviceIdentity();
-    }
-
-    private void LoadTitleBarIcon()
-    {
-        string pngPath = Path.Combine(AppContext.BaseDirectory, "Assets", "mi-manager.png");
-        if (File.Exists(pngPath))
-            TitleBarIcon.Source = new BitmapImage(new Uri(pngPath));
     }
 
     public void ApplyTheme()
@@ -190,7 +181,6 @@ public sealed partial class SettingsWindow : Window
         NavView.MenuItems.Clear();
         NavView.FooterMenuItems.Clear();
         _history.Clear();
-        TitleBarIcon.Source = null;
         Close();
     }
 

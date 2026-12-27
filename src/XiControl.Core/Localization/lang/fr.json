@@ -1,7 +1,7 @@
 {
   "_culture": "fr",
   "_name": "Français",
-  "_order": 5,
+  "_order": 3,
   "app.name": "Xi Control",
   "menu.charge": "Soin de la batterie ({0}%)",
   "menu.travel": "Charge de voyage ({0}%)",
@@ -370,7 +370,7 @@
   "settings.log.desc": "Écrit le fichier log.txt dans le dossier de données pour le diagnostic. Désactivé, rien n’est enregistré.",
   "settings.traymetric.group": "Indicateur dans la barre d’état",
   "settings.traymetric": "Afficher une mesure à côté de l’icône",
-  "settings.traymetric.desc": "Ajoute une seconde icône affichant la mesure choisie en chiffre. Un clic ouvre le Moniteur.",
+  "settings.traymetric.desc": "Ajoute une seconde icône affichant la mesure choisie en chiffres. Un clic ouvre le Moniteur.",
   "settings.traymetric.metric": "Mesure",
   "settings.traymetric.metric.desc": "Puissance issue du capteur batterie (ou du processeur à défaut).",
   "settings.traymetric.period": "Intervalle de mise à jour",

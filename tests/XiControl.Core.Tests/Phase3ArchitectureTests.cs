@@ -183,7 +183,6 @@ public sealed class Phase3ArchitectureTests
         qpWindowSrc.Should().Contain("CanvasReorderController");
 
         string homeSrc = File.ReadAllText(Path.Combine(root, "src", "XiControl.WinUI", "Views", "Settings", "Pages", "HomePage.cs"));
-        homeSrc.Should().Contain("CanvasReorderController");
         homeSrc.Should().NotContain("class DragController");
     }
 

@@ -15,7 +15,7 @@
         Background="Transparent"
         KeyDown="OnRootKeyDown">
 
-        <!-- Authentic Windows 11 48px Mica TitleBar with Back Button + Sidebar Toggle + App Icon + Title -->
+        <!-- Authentic Windows 11 48px Mica TitleBar with Back Button + Sidebar Toggle + Title -->
         <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*">
             <Button
                 x:Name="TitleBarBackButton"
@@ -51,21 +51,10 @@
             <Grid
                 x:Name="AppTitleBar"
                 Grid.Column="2"
-                Padding="6,0,0,0"
-                ColumnSpacing="10"
+                Padding="8,0,0,0"
                 Background="Transparent">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Image
-                    x:Name="TitleBarIcon"
-                    Width="16"
-                    Height="16"
-                    VerticalAlignment="Center" />
                 <TextBlock
                     x:Name="WindowTitleText"
-                    Grid.Column="1"
                     Text="Mi Manager"
                     FontSize="12"
                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
@@ -85,6 +74,15 @@
             IsSettingsVisible="False"
             IsPaneToggleButtonVisible="False"
             SelectionChanged="OnNavSelectionChanged">
+
+            <!-- Seamless Windows 11 Settings Mica canvas (no raised content sheet, border, or divider);
+                 NavigationViewDefaultPaneBackground stays intact so the narrow overlay drawer remains readable. -->
+            <NavigationView.Resources>
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+                <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+                <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
+            </NavigationView.Resources>
 
             <NavigationView.PaneHeader>
                 <!-- Windows 11 Device Identity Header (Laptop glyph + Model + Live Status) -->
