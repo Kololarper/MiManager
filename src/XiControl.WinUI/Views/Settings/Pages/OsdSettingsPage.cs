@@ -15,11 +15,14 @@ internal static class OsdSettingsPage
     private static readonly int[] OsdDurations = [1000, 1500, 2000, 2800, 4000, 6000];
     private static readonly OsdPosition[] PrimaryPresets = [OsdPosition.Top, OsdPosition.Bottom, OsdPosition.Center];
 
-    public static UIElement Build(SettingsContext ctx)
+    public static SettingsPageView Build(SettingsContext ctx)
     {
         var cfg = ctx.Store.Current.Config;
         var prefs = ctx.UiPrefs;
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.osd"), Loc.T("settings.osd.sub"));
+        var dq = stack.DispatcherQueue;
+        int disposed = 0;
+        bool suppressSync = false;
 
         // 1. Placement, Appearance & Live Preview
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.osd.look")));
@@ -157,8 +160,16 @@ internal static class OsdSettingsPage
         // 2. What to show (collapsed groups keep the page calm and scannable)
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.categories")));
 
-        UIElement MakeCategorySwitch(string id) =>
-            Win11Ui.Switch(prefs.IsOsdCategoryEnabled(id), on => prefs.SetOsdCategoryEnabled(id, on));
+        var catSwitches = new Dictionary<string, ToggleSwitch>(StringComparer.OrdinalIgnoreCase);
+        UIElement MakeCategorySwitch(string id)
+        {
+            var sw = Win11Ui.Switch(prefs.IsOsdCategoryEnabled(id), on =>
+            {
+                if (!suppressSync) prefs.SetOsdCategoryEnabled(id, on);
+            });
+            catSwitches[id] = sw;
+            return sw;
+        }
 
         // Levels (Brightness, Volume, Keyboard Backlight)
         stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.cat.levels"), null, MakeCategorySwitch("levels"), FluentRegularIcon.SlideSize));
@@ -184,28 +195,34 @@ internal static class OsdSettingsPage
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        UIElement MakeLockChild(LockOsd key, string titleKey) =>
-            Win11Ui.ChildCard(Loc.T(titleKey), Loc.T(titleKey + ".desc"),
-                Win11Ui.Switch(!localHiddenLocks.Contains(key), on =>
-                {
-                    if (on) localHiddenLocks.Remove(key); else localHiddenLocks.Add(key);
-                    lockCountText.Text = $"{CountEnabledLocks()} / 5";
-                    _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(ToggleLockKey: key, ShowLockOsd: on));
-                }));
+        var lockSwitches = new Dictionary<LockOsd, ToggleSwitch>();
+        UIElement MakeLockChild(LockOsd key, string titleKey)
+        {
+            var sw = Win11Ui.Switch(!localHiddenLocks.Contains(key), on =>
+            {
+                if (suppressSync) return;
+                if (on) localHiddenLocks.Remove(key); else localHiddenLocks.Add(key);
+                lockCountText.Text = $"{CountEnabledLocks()} / 5";
+                _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(ToggleLockKey: key, ShowLockOsd: on));
+            });
+            lockSwitches[key] = sw;
+            return Win11Ui.ChildCard(Loc.T(titleKey), Loc.T(titleKey + ".desc"), sw);
+        }
 
         lockChildren.Add(MakeLockChild(LockOsd.CapsLock, "settings.osd.lock.caps"));
         lockChildren.Add(MakeLockChild(LockOsd.NumLock, "settings.osd.lock.num"));
-        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.scrolllock"), null,
-            Win11Ui.Switch(localScrollEnabled, on =>
-            {
-                localScrollEnabled = on;
-                lockCountText.Text = $"{CountEnabledLocks()} / 5";
-                prefs.SetOsdScrollLockEnabled(on);
-            })));
+        var scrollSwitch = Win11Ui.Switch(localScrollEnabled, on =>
+        {
+            if (suppressSync) return;
+            localScrollEnabled = on;
+            lockCountText.Text = $"{CountEnabledLocks()} / 5";
+            prefs.SetOsdScrollLockEnabled(on);
+        });
+        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.scrolllock"), null, scrollSwitch));
         lockChildren.Add(MakeLockChild(LockOsd.FnLock, "settings.osd.lock.fn"));
         lockChildren.Add(MakeLockChild(LockOsd.WinKeyLock, "settings.osd.lock.winkey"));
-        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.extlocks"), null,
-            Win11Ui.Switch(prefs.OsdExternalLockWatcher, prefs.SetOsdExternalLockWatcher)));
+        var extLockSwitch = Win11Ui.Switch(prefs.OsdExternalLockWatcher, on => { if (!suppressSync) prefs.SetOsdExternalLockWatcher(on); });
+        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.extlocks"), null, extLockSwitch));
 
         stack.Children.Add(Win11Ui.ExpanderCard(
             ForkLoc.T("ext.osd.locks"),
@@ -216,12 +233,12 @@ internal static class OsdSettingsPage
             isExpanded: false));
 
         // Hardware toggles (with OS-wide mic mute watcher neatly tucked inside)
+        var extMicSwitch = Win11Ui.Switch(prefs.OsdExternalMicWatcher, on => { if (!suppressSync) prefs.SetOsdExternalMicWatcher(on); });
         stack.Children.Add(Win11Ui.ExpanderCard(
             ForkLoc.T("ext.osd.cat.toggles"),
             null,
             MakeCategorySwitch("toggles"),
-            [Win11Ui.ChildCard(ForkLoc.T("ext.osd.extmic"), null,
-                Win11Ui.Switch(prefs.OsdExternalMicWatcher, prefs.SetOsdExternalMicWatcher))],
+            [Win11Ui.ChildCard(ForkLoc.T("ext.osd.extmic"), null, extMicSwitch)],
             FluentRegularIcon.Apps,
             isExpanded: false));
 
@@ -242,7 +259,66 @@ internal static class OsdSettingsPage
             FluentRegularIcon.SlideSize,
             () => ctx.Navigator.OpenSettings("touchpad")));
 
-        return stack;
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0 || (flags & SnapshotChangeFlags.Config) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                suppressSync = true;
+                try
+                {
+                    var c = next.Config;
+                    PopulatePositionCombo(c.OsdPosition);
+                    int dIdx = Array.IndexOf(durItems, c.OsdDurationMs);
+                    if (dIdx >= 0 && durCombo.SelectedIndex != dIdx) durCombo.SelectedIndex = dIdx;
+                    int tIdx = c.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, c.FlyoutTheme.ToLowerInvariant());
+                    if (tIdx >= 0 && themeCombo.SelectedIndex != tIdx) themeCombo.SelectedIndex = tIdx;
+                    int trIdx = Array.IndexOf(transItems, OsdOpacity.Clamp(c.OsdTransparencyPercent));
+                    if (trIdx >= 0 && transCombo.SelectedIndex != trIdx) transCombo.SelectedIndex = trIdx;
+
+                    localHiddenLocks.Clear();
+                    foreach (var lk in c.HiddenLockOsds) localHiddenLocks.Add(lk);
+                    foreach (var (lk, sw) in lockSwitches)
+                        if (sw.Tag is Action<bool> setLk) setLk(!localHiddenLocks.Contains(lk));
+                    lockCountText.Text = $"{CountEnabledLocks()} / 5";
+                }
+                finally { suppressSync = false; }
+            });
+        }
+
+        void OnUiPrefsChanged(UiPreferencesSnapshot _)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                suppressSync = true;
+                try
+                {
+                    int mIdx = string.Equals(prefs.OsdMonitorMode, "primary", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                    if (monCombo.SelectedIndex != mIdx) monCombo.SelectedIndex = mIdx;
+                    foreach (var (id, sw) in catSwitches)
+                        if (sw.Tag is Action<bool> setCat) setCat(prefs.IsOsdCategoryEnabled(id));
+                    localScrollEnabled = prefs.OsdScrollLockEnabled;
+                    if (scrollSwitch.Tag is Action<bool> setScr) setScr(localScrollEnabled);
+                    if (extLockSwitch.Tag is Action<bool> setEl) setEl(prefs.OsdExternalLockWatcher);
+                    if (extMicSwitch.Tag is Action<bool> setEm) setEm(prefs.OsdExternalMicWatcher);
+                    lockCountText.Text = $"{CountEnabledLocks()} / 5";
+                }
+                finally { suppressSync = false; }
+            });
+        }
+
+        ctx.Store.Changed += OnStoreChanged;
+        ctx.UiPrefs.Changed += OnUiPrefsChanged;
+
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Store.Changed -= OnStoreChanged;
+            ctx.UiPrefs.Changed -= OnUiPrefsChanged;
+        }));
     }
 
     private static string Capitalize(string s) =>

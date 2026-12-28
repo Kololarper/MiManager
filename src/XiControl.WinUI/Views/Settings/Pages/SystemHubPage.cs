@@ -4,6 +4,7 @@ using XiControl.Contracts;
 using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.Services;
+using XiControl.SystemIntegration;
 using XiControl.WinUI.Controls;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
@@ -12,13 +13,14 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 
 internal static class SystemHubPage
 {
-    public static UIElement Build(SettingsContext ctx, Action<string> navigate, Action rebuild)
+    public static SettingsPageView Build(SettingsContext ctx, Action<string> navigate, Action rebuild)
     {
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
         var st = snap.State;
-        var prefs = ctx.UiPrefs.Current;
         var stack = Win11Ui.CreatePageStack(ForkLoc.T("ext.nav.system"), ForkLoc.T("ext.nav.system.sub"));
+        var dq = stack.DispatcherQueue;
+        int disposed = 0;
 
         // Startup & diagnostics
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.startup")));
@@ -33,6 +35,7 @@ internal static class SystemHubPage
                 bool actual = ctx.Store.Current.State.IsAutoStartEnabled;
                 autoStartSwitch?.DispatcherQueue.TryEnqueue(() =>
                 {
+                    if (Volatile.Read(ref disposed) != 0) return;
                     try
                     {
                         autoStartUpdating = true;
@@ -45,23 +48,56 @@ internal static class SystemHubPage
             });
         });
 
+        var startMenuSwitch = Win11Ui.Switch(st.IsStartMenuShortcutPresent, on => _ = ctx.Backend.ExecuteAsync(new SetStartMenuShortcutCommand(on)));
+        var logSwitch = Win11Ui.Switch(cfg.DiagnosticLoggingEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetDiagnosticLoggingCommand(on)));
+
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.autostart"), Loc.T("settings.autostart.desc"),
             autoStartSwitch, FluentRegularIcon.Power));
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.startmenu"), ForkLoc.T("ext.sys.startmenu.desc"),
-            Win11Ui.Switch(st.IsStartMenuShortcutPresent, on => _ = ctx.Backend.ExecuteAsync(new SetStartMenuShortcutCommand(on))),
+            startMenuSwitch,
             FluentRegularIcon.Apps));
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.log"), Loc.T("settings.log.desc"),
-            Win11Ui.Switch(cfg.DiagnosticLoggingEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetDiagnosticLoggingCommand(on))),
+            logSwitch,
             FluentRegularIcon.DocumentText));
 
         // Drivers & OEM Services
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.advanced")));
+        var driversStatusText = Win11Ui.ValueText(DriversPage.FormatStatusText(ctx.Drivers.Current));
         stack.Children.Add(Win11Ui.NavCard(
             Loc.T("settings.tab.drivers"),
             Loc.T("settings.drivers.sub"),
             FluentRegularIcon.WrenchScrewdriver,
             () => navigate("drivers"),
-            Win11Ui.ValueText(DriversPage.FormatStatusText(ctx.Drivers.Current))));
+            driversStatusText));
+
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                if (!autoStartUpdating && autoStartSwitch.Tag is Action<bool> setAuto)
+                    setAuto(next.State.IsAutoStartEnabled);
+                if (startMenuSwitch.Tag is Action<bool> setSm)
+                    setSm(next.State.IsStartMenuShortcutPresent);
+                if (logSwitch.Tag is Action<bool> setLog)
+                    setLog(next.Config.DiagnosticLoggingEnabled);
+            });
+        }
+
+        void OnDriversChanged(DriverCheckResult r)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                driversStatusText.Text = DriversPage.FormatStatusText(r);
+            });
+        }
+
+        ctx.Store.Changed += OnStoreChanged;
+        ctx.Drivers.Changed += OnDriversChanged;
 
         // Reset & recovery (localized ContentDialog confirmations)
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sys.reset.group")));
@@ -120,6 +156,11 @@ internal static class SystemHubPage
             factoryBtn,
             FluentRegularIcon.Power));
 
-        return stack;
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Store.Changed -= OnStoreChanged;
+            ctx.Drivers.Changed -= OnDriversChanged;
+        }));
     }
 }

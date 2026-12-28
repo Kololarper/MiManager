@@ -116,7 +116,7 @@ public sealed partial class MonitorWindow : Window
     private readonly AppWindow _appWindow;
     private readonly FluentAcrylicController _acrylic;
     private readonly HwndSlideAnimator _animator;
-    private readonly bool _hasNpu;
+    private bool _hasNpu;
     private IDisposable? _telemetrySub;
 
     private readonly MetricHistory _power = new();
@@ -307,7 +307,20 @@ public sealed partial class MonitorWindow : Window
     {
         if (_allowClose) return;
         if ((flags & SnapshotChangeFlags.Capabilities) != 0)
-            DispatcherQueue.TryEnqueue(OnDisplaySettingsChanged);
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_allowClose) return;
+                bool npuChanged = snap.Capabilities.HasNpuTelemetry != _hasNpu;
+                _hasNpu = snap.Capabilities.HasNpuTelemetry;
+                if (npuChanged && _isOpen)
+                {
+                    ApplyViewLayout(restoreSavedPos: false, animateEntrance: false);
+                    UpdateVisuals();
+                }
+                OnDisplaySettingsChanged();
+            });
+        }
         if ((flags & SnapshotChangeFlags.State) != 0 && _isOpen)
             DispatcherQueue.TryEnqueue(UpdateFooter);
     }

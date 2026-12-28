@@ -42,11 +42,11 @@ internal static class HomePage
         var stack = Win11Ui.CreatePageStack(ForkLoc.T("ext.nav.home"), showHeader: false);
         var dq = stack.DispatcherQueue;
 
-        var device = DeviceModelCatalog.ResolveCurrent();
-        var sys = SystemInfo.Current;
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
         var st = snap.State;
+        var caps = snap.Capabilities;
+        var device = DeviceModelCatalog.Resolve(caps.DeviceModelLine, caps.ProductCode);
 
         // 1. Borderless OEM Hero directly over Mica
         var heroGrid = new Grid
@@ -60,31 +60,37 @@ internal static class HomePage
         heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         FrameworkElement heroVisual;
-        if (!string.IsNullOrEmpty(device.ImagePath))
+        var heroImageHost = new ContentControl { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        void ApplyHeroVisual(ResolvedDeviceVisual dev)
         {
-            heroVisual = new Image
+            if (!string.IsNullOrEmpty(dev.ImagePath))
             {
-                Source = new BitmapImage(new Uri(device.ImagePath)),
-                Width = 232,
-                MaxHeight = 148,
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-        }
-        else
-        {
-            heroVisual = new Border
+                heroImageHost.Content = new Image
+                {
+                    Source = new BitmapImage(new Uri(dev.ImagePath)),
+                    Width = 232,
+                    MaxHeight = 148,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+            }
+            else
             {
-                Width = 104,
-                Height = 104,
-                CornerRadius = new CornerRadius(14),
-                Background = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                Child = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 46),
-            };
+                heroImageHost.Content = new Border
+                {
+                    Width = 104,
+                    Height = 104,
+                    CornerRadius = new CornerRadius(14),
+                    Background = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush"),
+                    BorderBrush = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush"),
+                    BorderThickness = new Thickness(1),
+                    Child = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 46),
+                };
+            }
         }
+        ApplyHeroVisual(device);
+        heroVisual = heroImageHost;
         heroGrid.Children.Add(heroVisual);
 
         var heroInfo = new StackPanel
@@ -94,28 +100,24 @@ internal static class HomePage
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
-        heroInfo.Children.Add(new TextBlock
+        var heroTitleText = new TextBlock
         {
             Text = device.DisplayName,
             FontSize = 28,
             FontWeight = FontWeights.SemiBold,
             Foreground = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush"),
             TextWrapping = TextWrapping.Wrap,
-        });
+        };
+        heroInfo.Children.Add(heroTitleText);
 
-        var metaParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(sys.Board)) metaParts.Add(sys.Board);
-        if (!string.IsNullOrWhiteSpace(sys.Bios)) metaParts.Add($"BIOS {sys.Bios}");
-        if (metaParts.Count > 0)
+        var heroMetaText = new TextBlock
         {
-            heroInfo.Children.Add(new TextBlock
-            {
-                Text = string.Join(" · ", metaParts),
-                FontSize = 12.5,
-                Foreground = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-        }
+            FontSize = 12.5,
+            Foreground = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Visibility = Visibility.Collapsed,
+        };
+        heroInfo.Children.Add(heroMetaText);
 
         var battIcon = new FontIcon
         {
@@ -217,10 +219,10 @@ internal static class HomePage
         // 2. Single quiet conditional recommendation (renders nothing when everything looks good)
         var recHost = new StackPanel { Spacing = 0 };
         stack.Children.Add(recHost);
+        string? lastRecSignature = null;
 
         void PopulateRecommendation(BackendSnapshot cur)
         {
-            recHost.Children.Clear();
             var updState = ctx.Updates.GetMiManagerState();
             var upd = updState.Release;
             bool hasUpd = updState.Status == UpdateStatus.Available && upd is not null;
@@ -246,6 +248,14 @@ internal static class HomePage
 
             long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var recs = ctx.UiPrefs.EvaluateRecommendations(rctx, nowMs);
+            string nextSig = recs.Count == 0
+                ? ""
+                : $"{recs[0].Id}|{recs[0].TitleKey}|{recs[0].DescKey}|{rctx.UpdateTag}";
+            if (string.Equals(nextSig, lastRecSignature, StringComparison.Ordinal))
+                return;
+            lastRecSignature = nextSig;
+
+            recHost.Children.Clear();
             if (recs.Count == 0) return;
 
             var rec = recs[0];
@@ -258,7 +268,7 @@ internal static class HomePage
 
             Action runAction = rec.ActionKind switch
             {
-                "enable_care" => () => { _ = ctx.Backend.ExecuteAsync(new ToggleChargeCareCommand()); rebuild(); },
+                "enable_care" => () => { _ = ctx.Backend.ExecuteAsync(new ToggleChargeCareCommand()); },
                 "open_quicksettings" => () => ctx.Navigator.ToggleQuickPanel(),
                 "url" => () => { if (!string.IsNullOrEmpty(rec.Arg)) DesktopLaunchService.OpenUrl(rec.Arg); },
                 _ => () => { if (!string.IsNullOrEmpty(rec.Arg)) navigate(rec.Arg); },
@@ -318,26 +328,38 @@ internal static class HomePage
 
         var modeButtons = new List<(PerfMode Mode, Button Btn)>();
         var modesRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        foreach (var mode in st.VisiblePerfModes)
+        string? lastModesKey = null;
+
+        void RebuildModeButtons(BackendSnapshot s)
         {
-            var m = mode;
-            string lbl = Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto");
-            var btn = new Button
+            string key = string.Join(",", s.State.VisiblePerfModes.Select(m => (int)m));
+            if (string.Equals(key, lastModesKey, StringComparison.Ordinal))
+                return;
+            lastModesKey = key;
+            modeButtons.Clear();
+            modesRow.Children.Clear();
+            foreach (var mode in s.State.VisiblePerfModes)
             {
-                Content = lbl,
-                Padding = new Thickness(12, 5, 12, 5),
-                CornerRadius = new CornerRadius(4),
-                FontSize = 12.5,
-            };
-            btn.Click += (_, _) =>
-            {
-                SyncModeButtons(modeButtons, m, ctx.UiPrefs.Current.AppTheme);
-                _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(m));
-            };
-            AutomationProperties.SetName(btn, lbl);
-            modeButtons.Add((m, btn));
-            modesRow.Children.Add(btn);
+                var m = mode;
+                string lbl = Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto");
+                var btn = new Button
+                {
+                    Content = lbl,
+                    Padding = new Thickness(12, 5, 12, 5),
+                    CornerRadius = new CornerRadius(4),
+                    FontSize = 12.5,
+                };
+                btn.Click += (_, _) =>
+                {
+                    SyncModeButtons(modeButtons, m, ctx.UiPrefs.Current.AppTheme);
+                    _ = ctx.Backend.ExecuteAsync(new SetPerfModeCommand(m));
+                };
+                AutomationProperties.SetName(btn, lbl);
+                modeButtons.Add((m, btn));
+                modesRow.Children.Add(btn);
+            }
         }
+        RebuildModeButtons(snap);
         var perfCard = Win11Ui.Card(ForkLoc.T("ext.home.mode"), null, modesRow, FluentRegularIcon.Gauge);
         stack.Children.Add(perfCard);
 
@@ -365,18 +387,14 @@ internal static class HomePage
             FluentRegularIcon.BatteryCheckmark);
         stack.Children.Add(careCard);
 
-        ToggleSwitch? hzSwitch = null;
-        SettingsCardControl? hzCard = null;
-        if (cfg.RefreshRateFeatureEnabled)
-        {
-            hzSwitch = Win11Ui.Switch(cfg.AutoRefreshRateEnabled, on => { _ = ctx.Backend.ExecuteAsync(new SetAutoRefreshRateCommand(on)); });
-            hzCard = Win11Ui.Card(
-                ForkLoc.T("ext.display.hz.auto"),
-                $"{cfg.AcRefreshRateHz} / {cfg.BatteryRefreshRateHz} Hz",
-                hzSwitch,
-                FluentRegularIcon.DesktopPulse);
-            stack.Children.Add(hzCard);
-        }
+        var hzSwitch = Win11Ui.Switch(cfg.AutoRefreshRateEnabled, on => { _ = ctx.Backend.ExecuteAsync(new SetAutoRefreshRateCommand(on)); });
+        var hzCard = Win11Ui.Card(
+            ForkLoc.T("ext.display.hz.auto"),
+            $"{cfg.AcRefreshRateHz} / {cfg.BatteryRefreshRateHz} Hz",
+            hzSwitch,
+            FluentRegularIcon.DesktopPulse);
+        hzCard.Visibility = cfg.RefreshRateFeatureEnabled ? Visibility.Visible : Visibility.Collapsed;
+        stack.Children.Add(hzCard);
 
         // 4. Device Status & Shortcuts
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.home.system")));
@@ -388,59 +406,140 @@ internal static class HomePage
             () => navigate("battery"));
         stack.Children.Add(healthCard);
 
-        var initialUpd = ctx.Updates.GetMiManagerState();
-        string driversDesc = initialUpd.Status == UpdateStatus.Available && initialUpd.Release is { } rel
-            ? $"Mi Manager {rel.Tag} available"
-            : ForkLoc.T("ext.nav.system.sub");
-        stack.Children.Add(Win11Ui.NavCard(
-            ForkLoc.T("ext.nav.system"),
-            driversDesc,
-            FluentRegularIcon.ArrowSync,
-            () => navigate("drivers")));
-
-        // Expandable Device Specifications
-        var specItems = new List<UIElement>
+        string FormatDriversDesc()
         {
-            Win11Ui.ChildCard(Loc.T("settings.about.model"), null, Win11Ui.ValueText(sys.ModelLine ?? device.DisplayName, selectable: true)),
-        };
-        if (!string.IsNullOrWhiteSpace(sys.Board))
-            specItems.Add(Win11Ui.ChildCard("Board", null, Win11Ui.ValueText(sys.Board, selectable: true)));
-        if (!string.IsNullOrWhiteSpace(sys.BiosLine))
-            specItems.Add(Win11Ui.ChildCard(Loc.T("settings.about.bios"), null, Win11Ui.ValueText(sys.BiosLine, selectable: true)));
-
-        if (!string.IsNullOrWhiteSpace(sys.Serial))
-        {
-            bool revealed = false;
-            var serialTxt = Win11Ui.ValueText(sys.SerialMasked ?? "••••", selectable: true);
-            var revealBtn = new Button { Content = Loc.T("settings.about.serial.show"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
-            revealBtn.Click += (_, _) =>
-            {
-                revealed = !revealed;
-                serialTxt.Text = revealed ? sys.Serial : (sys.SerialMasked ?? "••••");
-                revealBtn.Content = revealed ? ForkLoc.T("ext.about.serial.hide") : Loc.T("settings.about.serial.show");
-            };
-            var copyBtn = new Button { Content = ForkLoc.T("ext.about.serial.copy"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
-            copyBtn.Click += (_, _) =>
-            {
-                var pkg = new DataPackage();
-                pkg.SetText(sys.Serial);
-                Clipboard.SetContent(pkg);
-            };
-            specItems.Add(Win11Ui.ChildCard(
-                Loc.T("settings.about.serial"),
-                null,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { serialTxt, revealBtn, copyBtn } }));
+            var u = ctx.Updates.GetMiManagerState();
+            return u.Status == UpdateStatus.Available && u.Release is { } rel
+                ? $"Mi Manager {rel.Tag} available"
+                : ForkLoc.T("ext.nav.system.sub");
         }
+        var driversCard = Win11Ui.NavCard(
+            ForkLoc.T("ext.nav.system"),
+            FormatDriversDesc(),
+            FluentRegularIcon.ArrowSync,
+            () => navigate("drivers"));
+        stack.Children.Add(driversCard);
+
+        // Expandable Device Specifications (backed by CapabilitiesSnapshot — zero UI-thread WMI!)
+        var specItemsHost = new List<UIElement>();
+        var specsModelVal = Win11Ui.ValueText(caps.DeviceModelLine ?? device.DisplayName, selectable: true);
+        var specsBoardVal = Win11Ui.ValueText(caps.ProductCode ?? "—", selectable: true);
+        var specsBoardCard = Win11Ui.ChildCard("Board", null, specsBoardVal);
+        specsBoardCard.Visibility = string.IsNullOrWhiteSpace(caps.ProductCode) ? Visibility.Collapsed : Visibility.Visible;
+        var specsBiosVal = Win11Ui.ValueText(caps.BiosVersionLine ?? "—", selectable: true);
+        var specsBiosCard = Win11Ui.ChildCard(Loc.T("settings.about.bios"), null, specsBiosVal);
+        specsBiosCard.Visibility = string.IsNullOrWhiteSpace(caps.BiosVersionLine) ? Visibility.Collapsed : Visibility.Visible;
+
+        bool serialRevealed = false;
+        string? curSerialFull = caps.SerialFull;
+        string? curSerialMasked = caps.SerialMasked;
+        var serialTxt = Win11Ui.ValueText(curSerialMasked ?? "••••", selectable: true);
+        var revealBtn = new Button { Content = Loc.T("settings.about.serial.show"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
+        revealBtn.Click += (_, _) =>
+        {
+            serialRevealed = !serialRevealed;
+            serialTxt.Text = serialRevealed ? (curSerialFull ?? "—") : (curSerialMasked ?? "••••");
+            revealBtn.Content = serialRevealed ? ForkLoc.T("ext.about.serial.hide") : Loc.T("settings.about.serial.show");
+        };
+        var copyBtn = new Button { Content = ForkLoc.T("ext.about.serial.copy"), Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(4), FontSize = 12 };
+        copyBtn.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(curSerialFull)) return;
+            var pkg = new DataPackage();
+            pkg.SetText(curSerialFull);
+            Clipboard.SetContent(pkg);
+        };
+        var specsSerialCard = Win11Ui.ChildCard(
+            Loc.T("settings.about.serial"),
+            null,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { serialTxt, revealBtn, copyBtn } });
+        specsSerialCard.Visibility = string.IsNullOrWhiteSpace(curSerialFull) ? Visibility.Collapsed : Visibility.Visible;
+
+        specItemsHost.Add(Win11Ui.ChildCard(Loc.T("settings.about.model"), null, specsModelVal));
+        specItemsHost.Add(specsBoardCard);
+        specItemsHost.Add(specsBiosCard);
+        specItemsHost.Add(specsSerialCard);
+
         var specsExpander = Win11Ui.ExpanderCard(
             ForkLoc.T("ext.sec.devicespecs"),
             device.DisplayName,
             headerRight: null,
-            specItems,
+            specItemsHost,
             FluentRegularIcon.Info,
             isExpanded: false);
         stack.Children.Add(specsExpander);
 
+        string? lastDeviceKey = $"{caps.DeviceModelLine}|{caps.ProductCode}|{caps.RawBiosVersion}|{caps.SerialFull}";
+
+        void SyncCapabilities(CapabilitiesSnapshot curCaps)
+        {
+            string key = $"{curCaps.DeviceModelLine}|{curCaps.ProductCode}|{curCaps.RawBiosVersion}|{curCaps.SerialFull}";
+            var resolved = DeviceModelCatalog.Resolve(curCaps.DeviceModelLine, curCaps.ProductCode);
+            if (!string.Equals(key, lastDeviceKey, StringComparison.Ordinal))
+            {
+                lastDeviceKey = key;
+                ApplyHeroVisual(resolved);
+                heroTitleText.Text = resolved.DisplayName;
+                specsModelVal.Text = curCaps.DeviceModelLine ?? resolved.DisplayName;
+                specsExpander.SetDescription(resolved.DisplayName);
+            }
+
+            var metaParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(curCaps.ProductCode)) metaParts.Add(curCaps.ProductCode);
+            if (!string.IsNullOrWhiteSpace(curCaps.RawBiosVersion)) metaParts.Add($"BIOS {curCaps.RawBiosVersion}");
+            if (metaParts.Count > 0)
+            {
+                heroMetaText.Text = string.Join(" · ", metaParts);
+                heroMetaText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                heroMetaText.Visibility = Visibility.Collapsed;
+            }
+
+            specsBoardVal.Text = curCaps.ProductCode ?? "—";
+            specsBoardCard.Visibility = string.IsNullOrWhiteSpace(curCaps.ProductCode) ? Visibility.Collapsed : Visibility.Visible;
+            specsBiosVal.Text = curCaps.BiosVersionLine ?? "—";
+            specsBiosCard.Visibility = string.IsNullOrWhiteSpace(curCaps.BiosVersionLine) ? Visibility.Collapsed : Visibility.Visible;
+
+            curSerialFull = curCaps.SerialFull;
+            curSerialMasked = curCaps.SerialMasked;
+            serialTxt.Text = serialRevealed ? (curSerialFull ?? "—") : (curSerialMasked ?? "••••");
+            specsSerialCard.Visibility = string.IsNullOrWhiteSpace(curSerialFull) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        SyncCapabilities(caps);
+
         // Live sync helpers
+        bool batteryHealthLoaded = false;
+        int batteryHealthInFlight = 0;
+        void LoadBatteryHealthIfNeeded(bool force = false)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if (!force && batteryHealthLoaded) return;
+            if (Interlocked.Exchange(ref batteryHealthInFlight, 1) != 0) return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
+                    bool gotData = bat.HealthPercent.HasValue || bat.Cycles.HasValue || bat.DesignWh > 0 || bat.FullWh > 0;
+                    if (gotData)
+                        batteryHealthLoaded = true;
+                    dq.TryEnqueue(() =>
+                    {
+                        if (Volatile.Read(ref disposed) != 0) return;
+                        var parts = new List<string>();
+                        if (bat.HealthPercent is int hp) parts.Add($"{hp}%");
+                        if (bat.Cycles is int cy) parts.Add($"{cy} {Loc.T("settings.battery.cycles").ToLowerInvariant()}");
+                        if (bat.DesignWh > 0 && bat.FullWh > 0) parts.Add(Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh));
+                        healthCard.SetDescription(parts.Count > 0 ? string.Join(" · ", parts) : "—");
+                    });
+                }
+                catch { /* non-fatal */ }
+                finally { Volatile.Write(ref batteryHealthInFlight, 0); }
+            });
+        }
+
         void SyncFromSnapshot(BackendSnapshot s)
         {
             if (Volatile.Read(ref disposed) != 0) return;
@@ -453,16 +552,17 @@ internal static class HomePage
                 ? (state.AdapterWatts > 0 ? $"{pctStr} · {Loc.T("osd.charger.watts", state.AdapterWatts)}" : $"{pctStr} · {Loc.T("osd.charging")}")
                 : pctStr;
 
+            RebuildModeButtons(s);
             SyncModeButtons(modeButtons, state.ActivePerfMode, ctx.UiPrefs.Current.AppTheme);
 
             if (careSwitch.IsOn != c.ChargeCareEnabled && careSwitch.Tag is Action<bool> setCare)
                 setCare(c.ChargeCareEnabled);
             careLimitBtn.Content = $"{c.CareLimitPercent}%";
 
-            if (hzSwitch is not null && hzSwitch.IsOn != c.AutoRefreshRateEnabled && hzSwitch.Tag is Action<bool> setHz)
+            hzCard.Visibility = c.RefreshRateFeatureEnabled ? Visibility.Visible : Visibility.Collapsed;
+            if (hzSwitch.IsOn != c.AutoRefreshRateEnabled && hzSwitch.Tag is Action<bool> setHz)
                 setHz(c.AutoRefreshRateEnabled);
-            if (hzCard is not null)
-                hzCard.SetDescription($"{c.AcRefreshRateHz} / {c.BatteryRefreshRateHz} Hz");
+            hzCard.SetDescription($"{c.AcRefreshRateHz} / {c.BatteryRefreshRateHz} Hz");
         }
 
         SyncFromSnapshot(snap);
@@ -475,11 +575,27 @@ internal static class HomePage
             dq.TryEnqueue(() =>
             {
                 if (Volatile.Read(ref disposed) != 0) return;
+                if ((flags & SnapshotChangeFlags.Capabilities) != 0)
+                    SyncCapabilities(next.Capabilities);
                 SyncFromSnapshot(next);
-                if ((flags & SnapshotChangeFlags.Config) != 0)
-                    PopulateRecommendation(next);
+                PopulateRecommendation(next);
+                if (next.Revision > 0 && !batteryHealthLoaded)
+                    LoadBatteryHealthIfNeeded();
             });
         }
+
+        void OnUiPrefsChanged(UiPreferencesSnapshot _) => dq.TryEnqueue(() =>
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            PopulateRecommendation(ctx.Store.Current);
+        });
+
+        void OnUpdateFound(ReleaseInfo _) => dq.TryEnqueue(() =>
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            driversCard.SetDescription(FormatDriversDesc());
+            PopulateRecommendation(ctx.Store.Current);
+        });
 
         void OnThemeChanged() => dq.TryEnqueue(() =>
         {
@@ -488,28 +604,17 @@ internal static class HomePage
         });
 
         ctx.Store.Changed += OnStoreChanged;
+        ctx.UiPrefs.Changed += OnUiPrefsChanged;
+        ctx.Updates.MiManagerUpdateFound += OnUpdateFound;
         ThemeService.AppThemeChanged += OnThemeChanged;
         cleanupActions.Add(() => ctx.Store.Changed -= OnStoreChanged);
+        cleanupActions.Add(() => ctx.UiPrefs.Changed -= OnUiPrefsChanged);
+        cleanupActions.Add(() => ctx.Updates.MiManagerUpdateFound -= OnUpdateFound);
         cleanupActions.Add(() => ThemeService.AppThemeChanged -= OnThemeChanged);
 
-        // Async battery health summary
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
-                dq.TryEnqueue(() =>
-                {
-                    if (Volatile.Read(ref disposed) != 0) return;
-                    var parts = new List<string>();
-                    if (bat.HealthPercent is int hp) parts.Add($"{hp}%");
-                    if (bat.Cycles is int cy) parts.Add($"{cy} {Loc.T("settings.battery.cycles").ToLowerInvariant()}");
-                    if (bat.DesignWh > 0 && bat.FullWh > 0) parts.Add(Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh));
-                    healthCard.SetDescription(parts.Count > 0 ? string.Join(" · ", parts) : "—");
-                });
-            }
-            catch { /* non-fatal */ }
-        });
+        // Initial async battery health summary (retried automatically when snapshot connects)
+        if (snap.Revision > 0)
+            LoadBatteryHealthIfNeeded();
 
         return new SettingsPageView(stack, new ActionDisposable(() =>
         {

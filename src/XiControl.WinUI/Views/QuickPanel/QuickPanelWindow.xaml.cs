@@ -120,8 +120,6 @@ public sealed partial class QuickPanelWindow : Window
             e.Cancel = true;
             HideFlyout();
         };
-
-        _ = _vm.RefreshHardwareStateAsync();
     }
 
     public void Toggle()
@@ -262,8 +260,9 @@ public sealed partial class QuickPanelWindow : Window
     public void RefreshUi()
     {
         if (!_isOpen || _editMode) return;
-        if (_activeSubPageId is not null)
+        if (_activeSubPageId is { } activeSub)
         {
+            SubPageTitle.Text = _subPages.GetTitle(activeSub);
             _subPages.UpdateInPlace();
             UpdateFooterStatus();
         }
@@ -276,7 +275,6 @@ public sealed partial class QuickPanelWindow : Window
             BuildNormalLayerUi();
             SyncSizeAndRestPlacement(smoothMorph: false);
         }
-        _ = _vm.RefreshHardwareStateAsync();
     }
 
     public void ReloadModes()
@@ -345,6 +343,11 @@ public sealed partial class QuickPanelWindow : Window
         if (_allowClose || !_isOpen || _editMode) return;
         if (_activeSubPageId is not null)
         {
+            if (_activeSubPageId == QuickSettingsModules.SubPageRefreshRate && !_vm.Snapshot.Config.RefreshRateFeatureEnabled)
+            {
+                CloseSubPage();
+                return;
+            }
             _subPages.UpdateInPlace();
             UpdateFooterStatus();
             return;

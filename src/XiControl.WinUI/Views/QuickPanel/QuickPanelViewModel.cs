@@ -28,7 +28,10 @@ internal sealed class QuickPanelViewModel : IDisposable
     private bool _refreshInFlight;
     private bool _refreshRequested;
     private IDisposable? _telemetrySub;
+    private IDisposable? _volumeWatch;
     private int _telemetrySubSeq;
+    private long _lastBrightnessWriteTick;
+    private long _lastVolumeWriteTick;
     private volatile bool _isOpen;
     private volatile bool _editMode;
     private volatile bool _disposed;
@@ -47,8 +50,8 @@ internal sealed class QuickPanelViewModel : IDisposable
     public bool TouchscreenAvailable { get; private set; }
     public bool TouchscreenOn { get; private set; }
     public QuickShareDetectionResult? QuickShareResult { get; private set; }
-    public int? Brightness { get; private set; } = 70;
-    public int? Volume { get; private set; } = 50;
+    public int? Brightness { get; private set; }
+    public int? Volume { get; private set; }
     public bool Muted { get; private set; }
     public float PowerWatts { get; private set; } = float.NaN;
     public float CpuPercent { get; private set; } = float.NaN;
@@ -74,6 +77,7 @@ internal sealed class QuickPanelViewModel : IDisposable
         _volumeWriter = new CoalescedAsyncWriter<int>(MasterAudioHelper.SetVolume, "QuickPanel.Volume");
 
         _store.Changed += OnStoreChanged;
+        _uiPrefs.Changed += OnUiPrefsChanged;
         SyncLocalStateFromSnapshot(_store.Current);
     }
 
@@ -84,9 +88,36 @@ internal sealed class QuickPanelViewModel : IDisposable
         _editMode = editMode;
 
         if (openChanged)
+        {
             _backend.NotifyUiSurfaceState(new UiSurfaceState(QuickPanelOpen: isOpen));
+            SyncVolumeWatcher(isOpen);
+        }
 
         SyncLiveTelemetrySubscription();
+    }
+
+    private void SyncVolumeWatcher(bool isOpen)
+    {
+        if (!isOpen || _disposed)
+        {
+            _volumeWatch?.Dispose();
+            _volumeWatch = null;
+            return;
+        }
+        if (_volumeWatch is not null) return;
+        _volumeWatch = MasterAudioHelper.WatchVolumeChanges((vol, muted) =>
+        {
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (_disposed || !_isOpen) return;
+                if (Environment.TickCount64 - Interlocked.Read(ref _lastVolumeWriteTick) < 350)
+                    return;
+                if (Volume == vol && Muted == muted) return;
+                Volume = vol;
+                Muted = muted;
+                StateChanged?.Invoke();
+            });
+        });
     }
 
     public string ComputeLayoutKey(bool isDark)
@@ -132,6 +163,7 @@ internal sealed class QuickPanelViewModel : IDisposable
     public void SetBrightness(int value)
     {
         Brightness = value;
+        Interlocked.Exchange(ref _lastBrightnessWriteTick, Environment.TickCount64);
         _brightnessWriter.Enqueue(value);
     }
 
@@ -139,6 +171,7 @@ internal sealed class QuickPanelViewModel : IDisposable
     {
         Volume = value;
         Muted = value == 0;
+        Interlocked.Exchange(ref _lastVolumeWriteTick, Environment.TickCount64);
         _volumeWriter.Enqueue(value);
     }
 
@@ -222,6 +255,17 @@ internal sealed class QuickPanelViewModel : IDisposable
         StateChanged?.Invoke();
     }
 
+    private void OnUiPrefsChanged(UiPreferencesSnapshot _)
+    {
+        if (_disposed) return;
+        _dispatcher.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            SyncLiveTelemetrySubscription();
+            StateChanged?.Invoke();
+        });
+    }
+
     private void SyncLocalStateFromSnapshot(BackendSnapshot snap)
     {
         var cfg = snap.Config;
@@ -234,8 +278,11 @@ internal sealed class QuickPanelViewModel : IDisposable
         TouchpadOn = st.IsTouchpadEnabled == true;
         TouchscreenAvailable = cfg.TouchscreenFeatureEnabled && caps.HasTouchscreenToggle;
         TouchscreenOn = st.IsTouchscreenEnabled == true;
-        if (st.ScreenBrightnessPercent is int bri)
+        if (st.ScreenBrightnessPercent is int bri &&
+            Environment.TickCount64 - Interlocked.Read(ref _lastBrightnessWriteTick) >= 350)
+        {
             Brightness = bri;
+        }
     }
 
     private void SyncLiveTelemetrySubscription()
@@ -343,9 +390,17 @@ internal sealed class QuickPanelViewModel : IDisposable
                         TouchscreenAvailable = snap.tsAvail;
                         TouchscreenOn = snap.tsOn;
                         QuickShareResult = snap.quickShare;
-                        Brightness = snap.bri;
-                        Volume = snap.vol;
-                        Muted = snap.muted;
+                        if (snap.bri is int freshBri &&
+                            Environment.TickCount64 - Interlocked.Read(ref _lastBrightnessWriteTick) >= 350)
+                        {
+                            Brightness = freshBri;
+                        }
+                        if (snap.vol is int freshVol &&
+                            Environment.TickCount64 - Interlocked.Read(ref _lastVolumeWriteTick) >= 350)
+                        {
+                            Volume = freshVol;
+                            Muted = snap.muted;
+                        }
                         if (snap.readLiveStats && _isOpen && !_editMode)
                         {
                             PowerWatts = snap.pW;
@@ -385,6 +440,9 @@ internal sealed class QuickPanelViewModel : IDisposable
         _editMode = false;
         _backend.NotifyUiSurfaceState(new UiSurfaceState(QuickPanelOpen: false));
         _store.Changed -= OnStoreChanged;
+        _uiPrefs.Changed -= OnUiPrefsChanged;
+        _volumeWatch?.Dispose();
+        _volumeWatch = null;
         Interlocked.Increment(ref _telemetrySubSeq);
         _telemetrySub?.Dispose();
         _telemetrySub = null;

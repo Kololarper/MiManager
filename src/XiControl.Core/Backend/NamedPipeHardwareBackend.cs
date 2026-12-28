@@ -256,6 +256,7 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
         int attempt = 0;
         bool triedLaunch = false;
         bool loggedTimeout = false;
+        long tightPollDeadlineTick = 0;
 
         int NextDelayMs(int idx)
         {
@@ -269,10 +270,12 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
             NamedPipeClientStream? client = null;
             try
             {
+                bool inTightLaunchWindow = Environment.TickCount64 < tightPollDeadlineTick;
+                int connectTimeoutMs = (!triedLaunch && attempt == 0) ? 30 : (inTightLaunchWindow ? 60 : 250);
                 client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 try
                 {
-                    await client.ConnectAsync(250, ct).ConfigureAwait(false);
+                    await client.ConnectAsync(connectTimeoutMs, ct).ConfigureAwait(false);
                 }
                 catch (TimeoutException tex)
                 {
@@ -290,6 +293,15 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
                         triedLaunch = true;
                         try { await _ensureServerRunning(ct).ConfigureAwait(false); }
                         catch (Exception ex) { Log.Ex("NamedPipeBackend.EnsureServer", ex); }
+                        tightPollDeadlineTick = Environment.TickCount64 + 2500;
+                        await Task.Delay(35, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (Environment.TickCount64 < tightPollDeadlineTick)
+                    {
+                        await Task.Delay(40, ct).ConfigureAwait(false);
+                        continue;
                     }
 
                     int delayMs = NextDelayMs(attempt);
@@ -301,6 +313,7 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
                 attempt = 0;
                 triedLaunch = false;
                 loggedTimeout = false;
+                tightPollDeadlineTick = 0;
                 _pipe = client;
                 _connected = true;
 
@@ -570,7 +583,7 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
     private long NextRequestId() => Interlocked.Increment(ref _nextRequestId);
 
     private static string GetClientVersion() =>
-        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.1";
+        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.2";
 
     public async ValueTask DisposeAsync()
     {

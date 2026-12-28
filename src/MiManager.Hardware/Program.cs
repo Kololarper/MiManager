@@ -123,7 +123,7 @@ internal static class Program
             }
 
             var uiPrefs = UiPreferencesService.Load();
-            backend = HardwareBackendFactory.CreateInProcess(uiPrefs);
+            backend = HardwareBackendFactory.CreateInProcess(uiPrefs, deferInitialCaps: true);
             pipeServer = HardwareBackendFactory.StartPipeServer(backend, pipeName, RequestShutdown);
             _ = backend.StartAsync();
 

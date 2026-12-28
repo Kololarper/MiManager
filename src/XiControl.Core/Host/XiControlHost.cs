@@ -66,6 +66,9 @@ internal sealed class XiControlHost : IDisposable
     private bool _disposed;
 
     internal event Action<Contracts.SnapshotChangeFlags>? StateInvalidated;
+    internal event Action<int>? ExternalBrightnessObserved;
+    internal event Action<bool>? ExternalTouchpadStateObserved;
+    internal event Action<bool>? ExternalTouchscreenStateObserved;
 
     public IMifsClient Mifs => _mifs;
     public AppConfig Config => _cfg;
@@ -265,9 +268,13 @@ internal sealed class XiControlHost : IDisposable
             MicKey = OnMicKey,
             BacklightKey = OnBacklightKey,
             ProjectionWarningKey = OnProjectionWarningKey,
-            TouchpadStateKey = value => ShowToggleOsd(
-                value != 0 ? OsdKind.TouchpadOn : OsdKind.TouchpadOff,
-                value != 0 ? "osd.touchpad.on" : "osd.touchpad.off"),
+            TouchpadStateKey = value =>
+            {
+                ExternalTouchpadStateObserved?.Invoke(value != 0);
+                ShowToggleOsd(
+                    value != 0 ? OsdKind.TouchpadOn : OsdKind.TouchpadOff,
+                    value != 0 ? "osd.touchpad.on" : "osd.touchpad.off");
+            },
             LowPowerKey = _ => WeakChargerOsd(),
             NumLockKey = value => ShowLockOsd(LockOsd.NumLock,
                 value != 0 ? OsdKind.NumLockOn : OsdKind.NumLockOff,
@@ -295,7 +302,12 @@ internal sealed class XiControlHost : IDisposable
         _copilotKey.Sync(_cfg.CopilotKeyAction);
 
         _controller.EdgeLevelChanged = (kind, level) => UiDispatcher.Post(() => _ui.ShowEdgeLevel(kind, level));
-        _controller.LevelChangedElsewhere = (kind, level) => UiDispatcher.Post(() => _ui.HideEdgeLevelElsewhere(kind, level));
+        _controller.LevelChangedElsewhere = (kind, level) =>
+        {
+            if (kind == EdgeLevel.Brightness && level >= 0)
+                ExternalBrightnessObserved?.Invoke(level);
+            UiDispatcher.Post(() => _ui.HideEdgeLevelElsewhere(kind, level));
+        };
         _modifierEdgeSliders.BrightnessChanged += level =>
         {
             if (_cfg.TouchpadEdgeLevelOsd)
@@ -614,14 +626,14 @@ internal sealed class XiControlHost : IDisposable
             _ui.FlashOsd(OsdKind.Error, Loc.T("osd.failed"), Loc.T("osd.failed.sub")));
         _controller.TouchpadToggled = b => UiDispatcher.Post(() =>
         {
-            StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
+            ExternalTouchpadStateObserved?.Invoke(b);
             if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
             else _ui.FlashOsd(b ? OsdKind.TouchpadOn : OsdKind.TouchpadOff,
                               Loc.T(b ? "osd.touchpad.on" : "osd.touchpad.off"));
         });
         _controller.TouchscreenToggled = b => UiDispatcher.Post(() =>
         {
-            StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
+            ExternalTouchscreenStateObserved?.Invoke(b);
             if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
             else _ui.FlashOsd(b ? OsdKind.TouchscreenOn : OsdKind.TouchscreenOff,
                               Loc.T(b ? "osd.touchscreen.on" : "osd.touchscreen.off"));
@@ -746,7 +758,9 @@ internal sealed class XiControlHost : IDisposable
             UiDispatcher.Post(() =>
             {
                 if (_disposed) return;
-                RefreshRate.RememberCycleForHold(_cfg, _power.IsOnline, current);
+                bool changed = RefreshRate.RememberCycleForHold(_cfg, _power.IsOnline, current);
+                if (changed)
+                    StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.Config);
                 Log.Write($"Key: internal panel refresh rate = {current} Hz");
                 _ui.FlashOsd(OsdKind.RefreshRate, Loc.T("osd.hz", current));
             });
@@ -772,16 +786,20 @@ internal sealed class XiControlHost : IDisposable
         var (accept, restore) = _hold.Firmware(mode, Environment.TickCount64, ProfileMode(_power.IsOnline));
         if (!accept)
         {
-            if (restore is PerfMode back) RestoreMode(back, mode);
-            _shownMode = restore ?? mode;
-            UpdateObservedPerfMode(_shownMode);
-            RefreshTray();
-            if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
+            if (restore is PerfMode back)
+            {
+                RestoreMode(back, mode);
+            }
+            else
+            {
+                UpdateObservedPerfMode(mode);
+                RefreshTray();
+                if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
+            }
             return;
         }
 
         if (mode == _shownMode) return;
-        _shownMode = mode;
         UpdateObservedPerfMode(mode);
 
         _cfg.RememberMode(mode);
@@ -818,6 +836,7 @@ internal sealed class XiControlHost : IDisposable
                 _chargeLimit.Rearm();
                 if (_cfg.TravelMode && online) _travel.Rearm();
                 StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
+                RefreshTray();
                 LogModeAfterPower(online);
             }
             return;
@@ -836,6 +855,7 @@ internal sealed class XiControlHost : IDisposable
         _chargeLimit.Rearm();
         _controller.ReloadModeVisibility();
         StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
+        RefreshTray();
         ShowPowerOsd(online);
         LogModeAfterPower(online);
     }
@@ -843,9 +863,10 @@ internal sealed class XiControlHost : IDisposable
     private void UpdateObservedPerfMode(PerfMode? mode)
     {
         if (mode is not PerfMode m) return;
-        bool changed = _deviceState.LastKnownPerfMode != m;
-        if (m == PerfMode.Eco && changed)
+        bool changed = _deviceState.LastKnownPerfMode != m || _shownMode != m;
+        if (m == PerfMode.Eco && _deviceState.LastKnownPerfMode != PerfMode.Eco)
             _lastEcoEnterTick = Environment.TickCount64;
+        _shownMode = m;
         _deviceState.UpdatePerfMode(m);
         if (changed && !_disposed)
             StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);
@@ -861,7 +882,18 @@ internal sealed class XiControlHost : IDisposable
             var later = Safe<PerfMode?>(() => _mifs.GetPerfMode(), null);
             Log.Write(ModeUi.PowerLine(online, right, later, LaterMs));
             if (_hold.Check(later, Environment.TickCount64, ProfileMode(online)) is PerfMode back)
+            {
                 RestoreMode(back, later);
+            }
+            else if (later is PerfMode observed)
+            {
+                UiDispatcher.Post(() =>
+                {
+                    if (_disposed) return;
+                    UpdateObservedPerfMode(observed);
+                    RefreshTray();
+                });
+            }
         });
     }
 
@@ -875,6 +907,7 @@ internal sealed class XiControlHost : IDisposable
         UiDispatcher.Post(() =>
         {
             if (_disposed) return;
+            UpdateObservedPerfMode(ok ? back : was);
             RefreshTray();
             if (_ui.IsQuickPanelVisible) _ui.RefreshQuickPanel();
         });

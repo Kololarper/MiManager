@@ -144,7 +144,7 @@ internal static class DevUi
     public static string AppVersion()
     {
         string? raw = typeof(DevUi).Assembly.GetName().Version?.ToString(3);
-        return string.IsNullOrWhiteSpace(raw) ? "0.11.1" : raw;
+        return string.IsNullOrWhiteSpace(raw) ? "0.11.2" : raw;
     }
 
     public static async Task<(bool Ok, string Detail, string? Error)> RunSingleProbeAsync(SettingsContext ctx, string key)

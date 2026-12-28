@@ -24,10 +24,11 @@ internal static class AboutPage
     private static bool _isChecking;
     private static bool _isDownloading;
 
-    public static UIElement Build(SettingsContext ctx, Action rebuild, Action<string>? navigate = null)
+    public static SettingsPageView Build(SettingsContext ctx, Action rebuild, Action<string>? navigate = null)
     {
         var caps = ctx.Store.Current.Capabilities;
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.about"), ForkLoc.T("ext.app.tagline"));
+        int disposed = 0;
 
         // App Identity & Version Card (Phase 6 — GitHub Releases Update Engine)
         string ver = AppVersion();
@@ -101,10 +102,11 @@ internal static class AboutPage
         stack.Children.Add(versionCard);
 
         // Automatic update check toggle moved here from System & drivers
+        var checkUpdatesSwitch = Win11Ui.Switch(ctx.Store.Current.Config.CheckUpdatesEnabled, on => ctx.Updates.SetCheckUpdatesEnabled(on));
         stack.Children.Add(Win11Ui.Card(
             Loc.T("settings.updates.check"),
             Loc.T("settings.updates.check.desc"),
-            Win11Ui.Switch(ctx.Store.Current.Config.CheckUpdatesEnabled, on => ctx.Updates.SetCheckUpdatesEnabled(on)),
+            checkUpdatesSwitch,
             FluentRegularIcon.ArrowSync));
 
         // Discovered / Verified update card with Release Notes, Download & Verify, and Update now
@@ -318,7 +320,52 @@ internal static class AboutPage
 
         stack.Children.Add(Win11Ui.Caption(Loc.T("settings.about.note")));
 
-        return stack;
+        string lastCapsKey = $"{caps.DeviceModelLine}|{caps.BiosVersionLine}|{caps.SerialFull}|{caps.DataDirectoryPath}";
+        void OnStoreChanged(XiControl.Contracts.BackendSnapshot next, XiControl.Contracts.SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if ((flags & (XiControl.Contracts.SnapshotChangeFlags.Config | XiControl.Contracts.SnapshotChangeFlags.Capabilities)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                if (checkUpdatesSwitch.Tag is Action<bool> setUpd)
+                    setUpd(next.Config.CheckUpdatesEnabled);
+                if ((flags & XiControl.Contracts.SnapshotChangeFlags.Capabilities) != 0)
+                {
+                    var nc = next.Capabilities;
+                    string key = $"{nc.DeviceModelLine}|{nc.BiosVersionLine}|{nc.SerialFull}|{nc.DataDirectoryPath}";
+                    if (!string.Equals(key, lastCapsKey, StringComparison.Ordinal))
+                    {
+                        lastCapsKey = key;
+                        rebuild();
+                    }
+                }
+            });
+        }
+
+        void OnUpdateFound(ReleaseInfo relInfo)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                if (_discoveredUpdate is null)
+                {
+                    _updateStatusMessage = $"Update available: {relInfo.Tag}";
+                    rebuild();
+                }
+            });
+        }
+
+        ctx.Store.Changed += OnStoreChanged;
+        ctx.Updates.MiManagerUpdateFound += OnUpdateFound;
+
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Store.Changed -= OnStoreChanged;
+            ctx.Updates.MiManagerUpdateFound -= OnUpdateFound;
+        }));
     }
 
     private static async Task ShowThirdPartyNoticesAsync(FrameworkElement host)
@@ -380,7 +427,7 @@ internal static class AboutPage
 
     private static string AppVersion()
     {
-        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.11.1"; }
-        catch { return "0.11.1"; }
+        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.11.2"; }
+        catch { return "0.11.2"; }
     }
 }

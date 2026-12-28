@@ -10,10 +10,10 @@ namespace XiControl.Contracts;
 /// </summary>
 public static class HardwareBackendFactory
 {
-    public static IHardwareBackend CreateInProcess(UiPreferencesService uiPreferences)
+    public static IHardwareBackend CreateInProcess(UiPreferencesService uiPreferences, bool deferInitialCaps = false)
     {
         ArgumentNullException.ThrowIfNull(uiPreferences);
-        return new InProcessHardwareBackend(uiPreferences);
+        return new InProcessHardwareBackend(uiPreferences, deferInitialCaps: deferInitialCaps);
     }
 
     public static IHardwareBackend CreateNamedPipe(

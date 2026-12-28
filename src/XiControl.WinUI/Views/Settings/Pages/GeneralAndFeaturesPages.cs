@@ -15,39 +15,56 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 
 internal static class GeneralAndFeaturesPages
 {
-    public static UIElement BuildPersonalization(SettingsContext ctx, Action rebuild)
+    public static SettingsPageView BuildPersonalization(SettingsContext ctx, Action rebuild)
     {
         var snap = ctx.Store.Current;
         var cfg = snap.Config;
         var caps = snap.Capabilities;
         var prefs = ctx.UiPrefs.Current;
         var stack = Win11Ui.CreatePageStack(ForkLoc.T("ext.nav.personalization"), ForkLoc.T("ext.nav.personalization.sub"));
+        var dq = stack.DispatcherQueue;
+        int disposed = 0;
+        bool suppressSync = false;
 
         // Appearance & Language
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.appearance")));
 
-        var langs = caps.AvailableLanguages
-            .OrderBy(l => LanguageDisplayOrder(l.Culture))
-            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        string curCulture = cfg.Language;
-        int curIdx = 0;
-        for (int i = 0; i < langs.Length; i++)
-            if (string.Equals(langs[i].Culture, curCulture, StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
-
         var langCombo = new ComboBox { MinWidth = Win11Ui.ComboWideWidth };
-        foreach (var l in langs) langCombo.Items.Add(FormatLanguageLabel(l.Culture, l.Name));
-        langCombo.SelectedIndex = curIdx;
+        LanguageOption[] langs = [];
+        string lastLangKey = "";
+        void PopulateLangs(CapabilitiesSnapshot c, string curCulture)
+        {
+            langs = c.AvailableLanguages
+                .OrderBy(l => LanguageDisplayOrder(l.Culture))
+                .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            string key = string.Join("|", langs.Select(l => l.Culture));
+            suppressSync = true;
+            try
+            {
+                if (!string.Equals(key, lastLangKey, StringComparison.Ordinal))
+                {
+                    lastLangKey = key;
+                    langCombo.Items.Clear();
+                    foreach (var l in langs) langCombo.Items.Add(FormatLanguageLabel(l.Culture, l.Name));
+                }
+                int curIdx = 0;
+                for (int i = 0; i < langs.Length; i++)
+                    if (string.Equals(langs[i].Culture, curCulture, StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
+                if (langs.Length > 0 && langCombo.SelectedIndex != curIdx)
+                    langCombo.SelectedIndex = curIdx;
+            }
+            finally { suppressSync = false; }
+        }
+        PopulateLangs(caps, cfg.Language);
         langCombo.SelectionChanged += (_, _) =>
         {
-            if (langCombo.SelectedIndex >= 0 && langCombo.SelectedIndex < langs.Length)
-            {
-                string code = langs[langCombo.SelectedIndex].Culture;
-                Loc.Current = code;
-                ctx.UiPrefs.SetCachedLanguage(code);
-                _ = ctx.Backend.ExecuteAsync(new SetLanguageCommand(code));
-                rebuild();
-            }
+            if (suppressSync || langCombo.SelectedIndex < 0 || langCombo.SelectedIndex >= langs.Length) return;
+            string code = langs[langCombo.SelectedIndex].Culture;
+            Loc.Current = code;
+            ctx.UiPrefs.SetCachedLanguage(code);
+            _ = ctx.Backend.ExecuteAsync(new SetLanguageCommand(code));
+            rebuild();
         };
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.language"), Loc.T("settings.language.desc"), langCombo, FluentRegularIcon.Globe));
 
@@ -60,11 +77,9 @@ internal static class GeneralAndFeaturesPages
         appThemeCombo.SelectedIndex = curAppTheme < 0 ? 0 : curAppTheme;
         appThemeCombo.SelectionChanged += (_, _) =>
         {
-            if (appThemeCombo.SelectedIndex >= 0)
-            {
-                ctx.UiPrefs.SetAppTheme(appThemeValues[appThemeCombo.SelectedIndex]);
-                ThemeService.NotifyAppThemeChanged();
-            }
+            if (suppressSync || appThemeCombo.SelectedIndex < 0) return;
+            ctx.UiPrefs.SetAppTheme(appThemeValues[appThemeCombo.SelectedIndex]);
+            ThemeService.NotifyAppThemeChanged();
         };
         stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.settings.apptheme"), ForkLoc.T("ext.settings.apptheme.desc"), appThemeCombo, FluentRegularIcon.DarkTheme));
 
@@ -77,8 +92,8 @@ internal static class GeneralAndFeaturesPages
         flyoutThemeCombo.SelectedIndex = curFlyoutTheme < 0 ? 1 : curFlyoutTheme;
         flyoutThemeCombo.SelectionChanged += (_, _) =>
         {
-            if (flyoutThemeCombo.SelectedIndex >= 0)
-                _ = ctx.Backend.ExecuteAsync(new SetFlyoutThemeCommand(flyoutThemeValues[flyoutThemeCombo.SelectedIndex]));
+            if (suppressSync || flyoutThemeCombo.SelectedIndex < 0) return;
+            _ = ctx.Backend.ExecuteAsync(new SetFlyoutThemeCommand(flyoutThemeValues[flyoutThemeCombo.SelectedIndex]));
         };
         stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.pers.flyouttheme"), ForkLoc.T("ext.pers.flyouttheme.desc"), flyoutThemeCombo, FluentRegularIcon.Color));
 
@@ -160,15 +175,32 @@ internal static class GeneralAndFeaturesPages
         // Taskbar & Tray Metric Indicator
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.taskbar")));
 
-        string[] metricValues = caps.HasNpuTelemetry
-            ? ["power", "cpu", "gpu", "npu", "ram", "temp"]
-            : ["power", "cpu", "gpu", "ram", "temp"];
+        string[] metricValues = [];
         var metricCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = cfg.TrayMetricEnabled };
-        foreach (var v in metricValues) metricCombo.Items.Add(Loc.T("traymetric." + v));
-        metricCombo.SelectedIndex = Math.Max(0, Array.IndexOf(metricValues, cfg.TrayMetricKind ?? "power"));
+        bool lastNpuAvail = !caps.HasNpuTelemetry;
+        void PopulateMetrics(bool hasNpu, string? kind)
+        {
+            suppressSync = true;
+            try
+            {
+                if (hasNpu != lastNpuAvail || metricValues.Length == 0)
+                {
+                    lastNpuAvail = hasNpu;
+                    metricValues = hasNpu
+                        ? ["power", "cpu", "gpu", "npu", "ram", "temp"]
+                        : ["power", "cpu", "gpu", "ram", "temp"];
+                    metricCombo.Items.Clear();
+                    foreach (var v in metricValues) metricCombo.Items.Add(Loc.T("traymetric." + v));
+                }
+                int idx = Math.Max(0, Array.IndexOf(metricValues, kind ?? "power"));
+                if (metricCombo.SelectedIndex != idx) metricCombo.SelectedIndex = idx;
+            }
+            finally { suppressSync = false; }
+        }
+        PopulateMetrics(caps.HasNpuTelemetry, cfg.TrayMetricKind);
         metricCombo.SelectionChanged += (_, _) =>
         {
-            if (metricCombo.SelectedIndex >= 0)
+            if (!suppressSync && metricCombo.SelectedIndex >= 0 && metricCombo.SelectedIndex < metricValues.Length)
                 _ = ctx.Backend.ExecuteAsync(new SetTrayMetricPreferencesCommand(Kind: metricValues[metricCombo.SelectedIndex]));
         };
 
@@ -178,13 +210,14 @@ internal static class GeneralAndFeaturesPages
         periodCombo.SelectedIndex = Math.Max(0, Array.IndexOf(periods, cfg.TrayMetricPeriodSec));
         periodCombo.SelectionChanged += (_, _) =>
         {
-            if (periodCombo.SelectedIndex >= 0)
+            if (!suppressSync && periodCombo.SelectedIndex >= 0)
                 _ = ctx.Backend.ExecuteAsync(new SetTrayMetricPreferencesCommand(PeriodSec: periods[periodCombo.SelectedIndex]));
         };
 
         SettingsExpanderControl? trayExpander = null;
         var traySwitch = Win11Ui.Switch(cfg.TrayMetricEnabled, on =>
         {
+            if (suppressSync) return;
             metricCombo.IsEnabled = on;
             periodCombo.IsEnabled = on;
             trayExpander?.SetExpanded(on);
@@ -203,7 +236,56 @@ internal static class GeneralAndFeaturesPages
             isExpanded: cfg.TrayMetricEnabled);
         stack.Children.Add(trayExpander);
 
-        return stack;
+        void OnPersStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if ((flags & (SnapshotChangeFlags.Config | SnapshotChangeFlags.Capabilities)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                suppressSync = true;
+                try
+                {
+                    PopulateLangs(next.Capabilities, next.Config.Language);
+                    int ftIdx = next.Config.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, next.Config.FlyoutTheme.ToLowerInvariant());
+                    if (ftIdx >= 0 && flyoutThemeCombo.SelectedIndex != ftIdx) flyoutThemeCombo.SelectedIndex = ftIdx;
+                    if (traySwitch.Tag is Action<bool> setTr) setTr(next.Config.TrayMetricEnabled);
+                    metricCombo.IsEnabled = next.Config.TrayMetricEnabled;
+                    periodCombo.IsEnabled = next.Config.TrayMetricEnabled;
+                    PopulateMetrics(next.Capabilities.HasNpuTelemetry, next.Config.TrayMetricKind);
+                    int pIdx = Math.Max(0, Array.IndexOf(periods, next.Config.TrayMetricPeriodSec));
+                    if (periodCombo.SelectedIndex != pIdx) periodCombo.SelectedIndex = pIdx;
+                }
+                finally { suppressSync = false; }
+            });
+        }
+
+        void OnPersPrefsChanged(UiPreferencesSnapshot next)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                suppressSync = true;
+                try
+                {
+                    int atIdx = Array.IndexOf(appThemeValues, (next.AppTheme ?? "system").ToLowerInvariant());
+                    if (atIdx >= 0 && appThemeCombo.SelectedIndex != atIdx) appThemeCombo.SelectedIndex = atIdx;
+                    if (qsToggle.Tag is Action<bool> setQs) setQs(next.QuickShareTileVisible);
+                }
+                finally { suppressSync = false; }
+            });
+        }
+
+        ctx.Store.Changed += OnPersStoreChanged;
+        ctx.UiPrefs.Changed += OnPersPrefsChanged;
+
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Store.Changed -= OnPersStoreChanged;
+            ctx.UiPrefs.Changed -= OnPersPrefsChanged;
+        }));
     }
 
     public static SettingsPageView BuildBattery(Window ownerWindow, SettingsContext ctx, Action rebuild)
@@ -277,6 +359,20 @@ internal static class GeneralAndFeaturesPages
         TextBlock? careValueBadge = null;
         TextBlock? careHintText = null;
         ToggleSwitch? careSwitch = null;
+        SettingsExpanderControl? careExpander = null;
+        ComboBox? tripCombo = null;
+        SettingsExpanderControl? travelExpander = null;
+        ToggleSwitch? travelSoundSwitch = null;
+        ToggleSwitch? travelLockSoundSwitch = null;
+        ToggleSwitch? travelLockToastSwitch = null;
+        ToggleSwitch? chargerWattsSwitch = null;
+        ComboBox? weakCombo = null;
+        TextBox? soundBox = null;
+        int[] weakThresholds = [0, 30, 45, 60, 90];
+        bool initialSoftSection = cfg.ChargeLimitUnsupported;
+        bool batteryHealthLoaded = false;
+        int batteryHealthInFlight = 0;
+        bool suppressBatSync = false;
 
         string CareHintFor(int pct) => ForkLoc.T(pct switch
         {
@@ -285,66 +381,131 @@ internal static class GeneralAndFeaturesPages
             _ => "ext.battery.care.hint.high",
         });
 
+        void LoadBatteryHealthIfNeeded()
+        {
+            if (Volatile.Read(ref disposed) || batteryHealthLoaded) return;
+            if (Interlocked.Exchange(ref batteryHealthInFlight, 1) != 0) return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
+                    bool got = bat.HealthPercent.HasValue || bat.Cycles.HasValue || bat.DesignWh > 0;
+                    if (got) batteryHealthLoaded = true;
+                    healthHost.DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (Volatile.Read(ref disposed)) return;
+                        healthHost.Children.Clear();
+                        if (!got) return;
+
+                        var statGrid = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 4) };
+                        var tiles = new List<(string Label, string Value)>();
+                        if (bat.HealthPercent is int hp) tiles.Add((Loc.T("settings.battery.health"), $"{hp}%"));
+                        if (bat.Cycles is int cy) tiles.Add((Loc.T("settings.battery.cycles"), $"{cy}"));
+                        if (bat.DesignWh > 0 && bat.FullWh > 0)
+                            tiles.Add((Loc.T("settings.battery.capacity"), Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh)));
+
+                        for (int i = 0; i < tiles.Count; i++)
+                        {
+                            statGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                            var card = Win11Ui.Card(tiles[i].Label, null, Win11Ui.ValueText(tiles[i].Value));
+                            Grid.SetColumn(card, i);
+                            statGrid.Children.Add(card);
+                        }
+                        if (bat.HealthPercent is not null)
+                        {
+                            var (healthState, healthOverridden) = ctx.Store.Current.Capabilities.ResolveFeature("BatteryHealth", r => r.BatteryHealth, ctx.UiPrefs.Current.CapabilityOverrides);
+                            if (healthOverridden || healthState != XiControl.SystemIntegration.FeatureSupportState.Supported)
+                                ToolTipService.SetToolTip(statGrid, "Battery health (SOH) telemetry status is overridden or unconfirmed.");
+                        }
+                        healthHost.Children.Add(statGrid);
+                    });
+                }
+                finally { Volatile.Write(ref batteryHealthInFlight, 0); }
+            });
+        }
+
+        string lastTripsKey = string.Join(",", cfg.AvailableTravelChoices);
         void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
         {
-            if (disposed) return;
-            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config)) == 0) return;
+            if (Volatile.Read(ref disposed)) return;
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Config | SnapshotChangeFlags.Capabilities)) == 0) return;
             dq.TryEnqueue(() =>
             {
-                if (disposed) return;
-                wattLabel.Text = FormatHeroValue(next.State);
-                battBar.Value = next.State.BatteryPercent ?? 0;
-                heroCard.SetDescription(FormatHeroSub(next.State, next.Config));
-                if (next.State.IsAcOnline != lastHeroOnline)
+                if (Volatile.Read(ref disposed)) return;
+                if (next.Config.ChargeLimitUnsupported != initialSoftSection)
                 {
-                    lastHeroOnline = next.State.IsAcOnline;
-                    heroCard.SetCustomIcon(FluentIcons.CreateRegularIcon(
-                        lastHeroOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8, 20));
+                    rebuild();
+                    return;
                 }
 
-                if (careSwitch?.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
-                careSlider?.SetEnabled(next.Config.ChargeCareEnabled && (caps.ResolveFeature("BatteryCare", r => r.BatteryCare, ctx.UiPrefs.Current.CapabilityOverrides).State != XiControl.SystemIntegration.FeatureSupportState.Unsupported || caps.ResolveFeature("BatteryCare", r => r.BatteryCare, ctx.UiPrefs.Current.CapabilityOverrides).IsOverridden));
-                careSlider?.SetValue(next.Config.CareLimitPercent, animate: true);
-                if (careValueBadge is not null) careValueBadge.Text = $"{next.Config.CareLimitPercent}%";
-                if (careHintText is not null) careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(next.Config.CareLimitPercent)}";
+                suppressBatSync = true;
+                try
+                {
+                    wattLabel.Text = FormatHeroValue(next.State);
+                    battBar.Value = next.State.BatteryPercent ?? 0;
+                    heroCard.SetDescription(FormatHeroSub(next.State, next.Config));
+                    if (next.State.IsAcOnline != lastHeroOnline)
+                    {
+                        lastHeroOnline = next.State.IsAcOnline;
+                        heroCard.SetCustomIcon(FluentIcons.CreateRegularIcon(
+                            lastHeroOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8, 20));
+                    }
+
+                    var (liveCareState, liveCareOverridden) = next.Capabilities.ResolveFeature("BatteryCare", r => r.BatteryCare, ctx.UiPrefs.Current.CapabilityOverrides);
+                    bool liveCareUsable = liveCareState != XiControl.SystemIntegration.FeatureSupportState.Unsupported || liveCareOverridden;
+                    if (careSwitch?.Tag is Action<bool> setCare) setCare(next.Config.ChargeCareEnabled);
+                    careExpander?.SetExpanded(next.Config.ChargeCareEnabled);
+                    careSlider?.SetEnabled(next.Config.ChargeCareEnabled && liveCareUsable);
+                    careSlider?.SetValue(next.Config.CareLimitPercent, animate: true);
+                    if (careValueBadge is not null) careValueBadge.Text = $"{next.Config.CareLimitPercent}%";
+                    if (careHintText is not null) careHintText.Text = $"{ForkLoc.T("ext.battery.care.limit.desc")} {CareHintFor(next.Config.CareLimitPercent)}";
+
+                    if (tripCombo is not null)
+                    {
+                        var nextTrips = next.Config.AvailableTravelChoices;
+                        string tripsKey = string.Join(",", nextTrips);
+                        if (!string.Equals(tripsKey, lastTripsKey, StringComparison.Ordinal))
+                        {
+                            lastTripsKey = tripsKey;
+                            tripCombo.Items.Clear();
+                            foreach (int t in nextTrips) tripCombo.Items.Add($"{t}%");
+                            tripCombo.IsEnabled = nextTrips.Length > 1;
+                        }
+                        int nextTripIdx = Math.Max(0, nextTrips.IndexOf(next.Config.TravelLimitPercent));
+                        if (nextTrips.Length > 0 && tripCombo.SelectedIndex != nextTripIdx)
+                            tripCombo.SelectedIndex = nextTripIdx;
+                    }
+                    if (travelExpander is not null)
+                    {
+                        travelExpander.SetDescription(next.Config.TravelModeEnabled
+                            ? $"{ForkLoc.T("ext.battery.travel.active")} · {ForkLoc.T("ext.battery.travel.desc")}"
+                            : ForkLoc.T("ext.battery.travel.desc"));
+                        travelExpander.SetExpanded(next.Config.TravelModeEnabled);
+                    }
+                    if (travelSoundSwitch?.Tag is Action<bool> setTs) setTs(next.Config.TravelSound);
+                    if (travelLockSoundSwitch?.Tag is Action<bool> setTls) setTls(next.Config.TravelLockSound);
+                    if (travelLockToastSwitch?.Tag is Action<bool> setTlt) setTlt(next.Config.TravelLockToast);
+                    if (soundBox is not null && soundBox.FocusState == FocusState.Unfocused && soundBox.Text != (next.Config.TravelSoundFile ?? ""))
+                        soundBox.Text = next.Config.TravelSoundFile ?? "";
+                    if (chargerWattsSwitch?.Tag is Action<bool> setCw) setCw(next.Config.ChargerWattsOsd);
+                    if (weakCombo is not null)
+                    {
+                        int wIdx = Math.Max(0, Array.IndexOf(weakThresholds, next.Config.WeakChargerWatts));
+                        if (weakCombo.SelectedIndex != wIdx) weakCombo.SelectedIndex = wIdx;
+                    }
+
+                    if (next.Revision > 0 && !batteryHealthLoaded)
+                        LoadBatteryHealthIfNeeded();
+                }
+                finally { suppressBatSync = false; }
             });
         }
         ctx.Store.Changed += OnStoreChanged;
 
         var overrides = ctx.UiPrefs.Current.CapabilityOverrides;
-
-        _ = Task.Run(async () =>
-        {
-            var bat = await ctx.Backend.GetBatteryHealthAsync().ConfigureAwait(false);
-            healthHost.DispatcherQueue.TryEnqueue(() =>
-            {
-                if (disposed) return;
-                healthHost.Children.Clear();
-                if (bat.HealthPercent is null && bat.Cycles is null && bat.DesignWh <= 0) return;
-
-                var statGrid = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 4) };
-                var tiles = new List<(string Label, string Value)>();
-                if (bat.HealthPercent is int hp) tiles.Add((Loc.T("settings.battery.health"), $"{hp}%"));
-                if (bat.Cycles is int cy) tiles.Add((Loc.T("settings.battery.cycles"), $"{cy}"));
-                if (bat.DesignWh > 0 && bat.FullWh > 0)
-                    tiles.Add((Loc.T("settings.battery.capacity"), Loc.T("settings.battery.capacity.val", bat.FullWh, bat.DesignWh)));
-
-                for (int i = 0; i < tiles.Count; i++)
-                {
-                    statGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    var card = Win11Ui.Card(tiles[i].Label, null, Win11Ui.ValueText(tiles[i].Value));
-                    Grid.SetColumn(card, i);
-                    statGrid.Children.Add(card);
-                }
-                if (bat.HealthPercent is not null)
-                {
-                    var (healthState, healthOverridden) = caps.ResolveFeature("BatteryHealth", r => r.BatteryHealth, overrides);
-                    if (healthOverridden || healthState != XiControl.SystemIntegration.FeatureSupportState.Supported)
-                        ToolTipService.SetToolTip(statGrid, "Battery health (SOH) telemetry status is overridden or unconfirmed.");
-                }
-                healthHost.Children.Add(statGrid);
-            });
-        });
+        if (snap.Revision > 0)
+            LoadBatteryHealthIfNeeded();
 
         // Battery Care (single SettingsExpander with full-width Fluent horizontal snapped slider)
         var (careState, careOverridden) = caps.ResolveFeature("BatteryCare", r => r.BatteryCare, overrides);
@@ -440,7 +601,6 @@ internal static class GeneralAndFeaturesPages
             Children = { sliderHeader, careSlider, careHintText },
         };
 
-        SettingsExpanderControl? careExpander = null;
         careSwitch = Win11Ui.Switch(cfg.ChargeCareEnabled, on =>
         {
             if (on != ctx.Store.Current.Config.ChargeCareEnabled)
@@ -494,20 +654,27 @@ internal static class GeneralAndFeaturesPages
         // Travel Mode (neatly tucked inside a Windows 11 SettingsExpander!)
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.battery.travel")));
         var trips = cfg.AvailableTravelChoices;
-        int TripIndex() => Math.Max(0, trips.IndexOf(ctx.Store.Current.Config.TravelLimitPercent));
+        int TripIndex()
+        {
+            var cur = ctx.Store.Current.Config.AvailableTravelChoices;
+            return Math.Max(0, cur.IndexOf(ctx.Store.Current.Config.TravelLimitPercent));
+        }
         bool tripReverting = false;
-        var tripCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = trips.Length > 1 };
+        tripCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth, IsEnabled = trips.Length > 1 };
         foreach (int t in trips) tripCombo.Items.Add($"{t}%");
         tripCombo.SelectedIndex = TripIndex();
         tripCombo.SelectionChanged += (_, _) =>
         {
-            if (tripReverting || tripCombo.SelectedIndex < 0) return;
-            int target = trips[tripCombo.SelectedIndex];
+            if (suppressBatSync || tripReverting || tripCombo.SelectedIndex < 0) return;
+            var liveTrips = ctx.Store.Current.Config.AvailableTravelChoices;
+            if (tripCombo.SelectedIndex >= liveTrips.Length) return;
+            int target = liveTrips[tripCombo.SelectedIndex];
             _ = Task.Run(async () =>
             {
                 await ctx.Backend.ExecuteAsync(new SetTravelLimitCommand(target)).ConfigureAwait(false);
                 tripCombo.DispatcherQueue.TryEnqueue(() =>
                 {
+                    if (Volatile.Read(ref disposed)) return;
                     if (tripCombo.SelectedIndex != TripIndex())
                     {
                         tripReverting = true;
@@ -518,7 +685,7 @@ internal static class GeneralAndFeaturesPages
             });
         };
 
-        var soundBox = new TextBox
+        soundBox = new TextBox
         {
             Text = cfg.TravelSoundFile ?? "",
             PlaceholderText = "%USERPROFILE%\\Music\\ready.wav",
@@ -548,46 +715,48 @@ internal static class GeneralAndFeaturesPages
         soundRow.Children.Add(soundBox);
         soundRow.Children.Add(browseBtn);
 
+        travelSoundSwitch = Win11Ui.Switch(cfg.TravelSound, on => { if (!suppressBatSync) _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelSound: on)); });
+        travelLockSoundSwitch = Win11Ui.Switch(cfg.TravelLockSound, on => { if (!suppressBatSync) _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelLockSound: on)); });
+        travelLockToastSwitch = Win11Ui.Switch(cfg.TravelLockToast, on => { if (!suppressBatSync) _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelLockToast: on)); });
+
         string travelHeaderDesc = cfg.TravelModeEnabled
             ? $"{ForkLoc.T("ext.battery.travel.active")} · {ForkLoc.T("ext.battery.travel.desc")}"
             : ForkLoc.T("ext.battery.travel.desc");
-        stack.Children.Add(Win11Ui.ExpanderCard(
+        travelExpander = Win11Ui.ExpanderCard(
             Loc.T("settings.travel.limit"),
             travelHeaderDesc,
             tripCombo,
             [
-                Win11Ui.ChildCard(Loc.T("settings.travel.sound"), Loc.T("settings.travel.sound.desc"),
-                    Win11Ui.Switch(cfg.TravelSound, on => _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelSound: on)))),
+                Win11Ui.ChildCard(Loc.T("settings.travel.sound"), Loc.T("settings.travel.sound.desc"), travelSoundSwitch),
                 Win11Ui.ChildCard(Loc.T("settings.travel.file"), Loc.T("settings.travel.file.desc"), soundRow),
-                Win11Ui.ChildCard(Loc.T("settings.travel.lock.sound"), Loc.T("settings.travel.lock.sound.desc"),
-                    Win11Ui.Switch(cfg.TravelLockSound, on => _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelLockSound: on)))),
-                Win11Ui.ChildCard(Loc.T("settings.travel.lock.toast"), Loc.T("settings.travel.lock.toast.desc"),
-                    Win11Ui.Switch(cfg.TravelLockToast, on => _ = ctx.Backend.ExecuteAsync(new SetTravelOptionsCommand(TravelLockToast: on)))),
+                Win11Ui.ChildCard(Loc.T("settings.travel.lock.sound"), Loc.T("settings.travel.lock.sound.desc"), travelLockSoundSwitch),
+                Win11Ui.ChildCard(Loc.T("settings.travel.lock.toast"), Loc.T("settings.travel.lock.toast.desc"), travelLockToastSwitch),
             ],
             FluentRegularIcon.Airplane,
-            isExpanded: cfg.TravelModeEnabled));
+            isExpanded: cfg.TravelModeEnabled);
+        stack.Children.Add(travelExpander);
         stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.battery.travel.lock.note")));
 
         // Charger pop-ups
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.battery.charger.group")));
         var (wattsState, wattsOverridden) = caps.ResolveFeature("AdapterWatts", r => r.AdapterWatts, overrides);
+        chargerWattsSwitch = Win11Ui.Switch(cfg.ChargerWattsOsd, on => { if (!suppressBatSync) _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(ShowWattsOsd: on)); });
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.charger.watts"), ForkLoc.T("ext.battery.charger.watts.desc"),
             Win11Ui.WithCapabilityIndicator(
-                Win11Ui.Switch(cfg.ChargerWattsOsd, on => _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(ShowWattsOsd: on))),
+                chargerWattsSwitch,
                 wattsState,
                 "PD adapter wattage telemetry is not supported on this laptop.",
                 wattsOverridden),
             FluentRegularIcon.PlugConnected));
 
-        int[] thresholds = [0, 30, 45, 60, 90];
-        var weakCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
-        foreach (int t in thresholds)
+        weakCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        foreach (int t in weakThresholds)
             weakCombo.Items.Add(t == 0 ? Loc.T("settings.act.none") : Loc.T("osd.charger.watts", t));
-        weakCombo.SelectedIndex = Math.Max(0, Array.IndexOf(thresholds, cfg.WeakChargerWatts));
+        weakCombo.SelectedIndex = Math.Max(0, Array.IndexOf(weakThresholds, cfg.WeakChargerWatts));
         weakCombo.SelectionChanged += (_, _) =>
         {
-            if (weakCombo.SelectedIndex >= 0)
-                _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(WeakChargerWatts: thresholds[weakCombo.SelectedIndex]));
+            if (!suppressBatSync && weakCombo.SelectedIndex >= 0)
+                _ = ctx.Backend.ExecuteAsync(new SetChargerOsdOptionsCommand(WeakChargerWatts: weakThresholds[weakCombo.SelectedIndex]));
         };
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.charger.weak"), Loc.T("settings.charger.weak.desc"), weakCombo, FluentRegularIcon.BatteryWarning));
 

@@ -97,6 +97,146 @@ public static class MasterAudioHelper
         }
     }
 
+    public static IDisposable WatchVolumeChanges(Action<int, bool> onChanged)
+    {
+        ArgumentNullException.ThrowIfNull(onChanged);
+        return new RenderVolumeWatcher(onChanged);
+    }
+
+    private sealed class RenderVolumeWatcher : IDisposable
+    {
+        private readonly Action<int, bool> _onChanged;
+        private readonly object _lock = new();
+        private IMMDeviceEnumerator? _enumr;
+        private DeviceNotifyClient? _devClient;
+        private IAudioEndpointVolume? _ep;
+        private VolumeCallback? _cb;
+        private bool _disposed;
+
+        public RenderVolumeWatcher(Action<int, bool> onChanged)
+        {
+            _onChanged = onChanged;
+            try
+            {
+                _enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                _devClient = new DeviceNotifyClient(this);
+                _ = _enumr.RegisterEndpointNotificationCallback(_devClient);
+                BindDefaultEndpoint();
+            }
+            catch
+            {
+                Dispose();
+            }
+        }
+
+        private void BindDefaultEndpoint()
+        {
+            lock (_lock)
+            {
+                if (_disposed || _enumr is null) return;
+                UnbindEndpointLocked();
+                try
+                {
+                    if (_enumr.GetDefaultAudioEndpoint(DataFlow_Render, Role_Multimedia, out var dev) == 0 && dev is not null)
+                    {
+                        try
+                        {
+                            var iid = typeof(IAudioEndpointVolume).GUID;
+                            if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) == 0 && obj is IAudioEndpointVolume v)
+                            {
+                                _ep = v;
+                                _cb = new VolumeCallback(_onChanged);
+                                _ = v.RegisterControlChangeNotify(_cb);
+                                if (v.GetMasterVolumeLevelScalar(out float scalar) == 0)
+                                {
+                                    _ = v.GetMute(out bool muted);
+                                    _onChanged((int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100f), muted);
+                                }
+                            }
+                        }
+                        finally { Marshal.ReleaseComObject(dev); }
+                    }
+                }
+                catch { /* endpoint may be unavailable */ }
+            }
+        }
+
+        private void UnbindEndpointLocked()
+        {
+            if (_ep is null) return;
+            try
+            {
+                if (_cb is not null) _ = _ep.UnregisterControlChangeNotify(_cb);
+                Marshal.ReleaseComObject(_ep);
+            }
+            catch { /* ignore */ }
+            _ep = null;
+            _cb = null;
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                UnbindEndpointLocked();
+                if (_enumr is not null)
+                {
+                    try
+                    {
+                        if (_devClient is not null) _ = _enumr.UnregisterEndpointNotificationCallback(_devClient);
+                        Marshal.ReleaseComObject(_enumr);
+                    }
+                    catch { /* ignore */ }
+                    _enumr = null;
+                    _devClient = null;
+                }
+            }
+        }
+
+        private sealed class VolumeCallback(Action<int, bool> onChanged) : IAudioEndpointVolumeCallback
+        {
+            public int OnNotify(nint pNotify)
+            {
+                if (pNotify != 0)
+                {
+                    try
+                    {
+                        var data = Marshal.PtrToStructure<AudioVolumeNotificationData>(pNotify);
+                        int pct = (int)Math.Round(Math.Clamp(data.fMasterVolume, 0f, 1f) * 100f);
+                        onChanged(pct, data.bMuted);
+                    }
+                    catch { /* ignore malformed notification */ }
+                }
+                return 0;
+            }
+        }
+
+        private sealed class DeviceNotifyClient(RenderVolumeWatcher owner) : IMMNotificationClient
+        {
+            public int OnDeviceStateChanged(string pwstrDeviceId, uint dwNewState) => 0;
+            public int OnDeviceAdded(string pwstrDeviceId) => 0;
+            public int OnDeviceRemoved(string pwstrDeviceId) => 0;
+            public int OnDefaultDeviceChanged(int flow, int role, string pwstrDefaultDeviceId)
+            {
+                if (flow == DataFlow_Render && role == Role_Multimedia)
+                    _ = Task.Run(owner.BindDefaultEndpoint);
+                return 0;
+            }
+            public int OnPropertyValueChanged(string pwstrDeviceId, nint key) => 0;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AudioVolumeNotificationData
+    {
+        public Guid guidEventContext;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool bMuted;
+        public float fMasterVolume;
+    }
+
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class MMDeviceEnumeratorCom { }
 
@@ -105,6 +245,19 @@ public static class MasterAudioHelper
     {
         int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr ppDevices);
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out IMMDevice ppDevice);
+        int RegisterEndpointNotificationCallback(IMMNotificationClient pClient);
+        int UnregisterEndpointNotificationCallback(IMMNotificationClient pClient);
+    }
+
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMNotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, uint dwNewState);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+        [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string pwstrDefaultDeviceId);
+        [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, nint key);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -114,10 +267,18 @@ public static class MasterAudioHelper
                      [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
     }
 
+    [ComImport, Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolumeCallback
+    {
+        [PreserveSig] int OnNotify(nint pNotify);
+    }
+
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IAudioEndpointVolume
     {
-        int f0(); int f1(); int f2(); int f3();
+        int RegisterControlChangeNotify(IAudioEndpointVolumeCallback pNotify);
+        int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback pNotify);
+        int f2(); int f3();
         int SetMasterVolumeLevelScalar(float fLevel, IntPtr pguidEventContext);
         int f5();
         int GetMasterVolumeLevelScalar(out float pfLevel);

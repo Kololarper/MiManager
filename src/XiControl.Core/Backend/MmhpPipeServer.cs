@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Threading.Channels;
 using XiControl.Contracts;
 using XiControl.Host;
 
@@ -105,12 +106,49 @@ internal sealed class MmhpPipeServer : IAsyncDisposable, IDisposable
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
         using var pipeScope = pipe;
-        using var writeLock = new SemaphoreSlim(1, 1);
         using var clientCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         IDisposable? telemetrySub = null;
         IDisposable? luxSub = null;
         var handlerLock = new object();
         var handlers = new List<Task>();
+
+        // Single FIFO outbound queue guarantees snapshot pushes queued during command execution
+        // always reach the client BEFORE the corresponding IpcCommandResponse.
+        var outbound = Channel.CreateUnbounded<IpcMessage>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            AllowSynchronousContinuations = false,
+        });
+
+        var writerTask = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var msg in outbound.Reader.ReadAllAsync(clientCts.Token).ConfigureAwait(false))
+                {
+                    if (clientCts.IsCancellationRequested || !pipe.IsConnected)
+                        break;
+                    await IpcFrameCodec.WriteFrameAsync(pipe, msg, clientCts.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                try { clientCts.Cancel(); } catch (ObjectDisposedException) { }
+            }
+        }, CancellationToken.None);
+
+        void EnqueueSend(IpcMessage msg)
+        {
+            if (!clientCts.IsCancellationRequested && pipe.IsConnected)
+                outbound.Writer.TryWrite(msg);
+        }
+
+        Task SendAsync(IpcMessage msg)
+        {
+            EnqueueSend(msg);
+            return Task.CompletedTask;
+        }
 
         void SpawnHandler(Func<Task> work)
         {
@@ -129,33 +167,7 @@ internal sealed class MmhpPipeServer : IAsyncDisposable, IDisposable
             }
         }
 
-        async Task SendAsync(IpcMessage msg)
-        {
-            bool entered = false;
-            try
-            {
-                if (clientCts.IsCancellationRequested || !pipe.IsConnected)
-                    return;
-
-                await writeLock.WaitAsync(clientCts.Token).ConfigureAwait(false);
-                entered = true;
-                if (!clientCts.IsCancellationRequested && pipe.IsConnected)
-                    await IpcFrameCodec.WriteFrameAsync(pipe, msg, clientCts.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
-            {
-                try { clientCts.Cancel(); } catch (ObjectDisposedException) { }
-            }
-            finally
-            {
-                if (entered)
-                {
-                    try { writeLock.Release(); } catch (ObjectDisposedException) { }
-                }
-            }
-        }
-
-        void OnBackendEvent(BackendEvent evt) => _ = SendAsync(new IpcEventPush(evt));
+        void OnBackendEvent(BackendEvent evt) => EnqueueSend(new IpcEventPush(evt));
 
         _backend.EventReceived += OnBackendEvent;
         try
@@ -345,6 +357,7 @@ internal sealed class MmhpPipeServer : IAsyncDisposable, IDisposable
             _backend.EventReceived -= OnBackendEvent;
             telemetrySub?.Dispose();
             luxSub?.Dispose();
+            outbound.Writer.TryComplete();
             try { clientCts.Cancel(); } catch (ObjectDisposedException) { }
 
             Task[] pending;
@@ -353,13 +366,15 @@ internal sealed class MmhpPipeServer : IAsyncDisposable, IDisposable
             if (pending.Length > 0)
             {
                 try { await Task.WhenAll(pending).WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
-                catch { /* best-effort drain before disposing pipe/lock/cts */ }
+                catch { /* best-effort drain before disposing pipe/cts */ }
             }
+            try { await writerTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+            catch { /* ignore */ }
         }
     }
 
     private static string GetServerVersion() =>
-        typeof(MmhpPipeServer).Assembly.GetName().Version?.ToString(3) ?? "0.11.1";
+        typeof(MmhpPipeServer).Assembly.GetName().Version?.ToString(3) ?? "0.11.2";
 
     /// <summary>
     /// Verifies that the connecting pipe client executable resides in the same installation directory

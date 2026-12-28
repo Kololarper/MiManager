@@ -44,6 +44,11 @@ public sealed class CurveEditorControl : UserControl
     private double _lastDrawnLuxX = double.NaN;
     private int _pointsVersion;
     private int _lastDrawnPointsVersion = -1;
+    private bool _lastDrawnCapEnabled;
+    private int _lastDrawnCapAc;
+    private int _lastDrawnCapBat;
+    private double _lastDrawnGap = double.NaN;
+    private bool _lastDrawnAcOnline;
     private BrightnessPoint[]? _lastOtherPts;
 
     public CurveEditorControl(
@@ -130,9 +135,21 @@ public sealed class CurveEditorControl : UserControl
         bool luxMoved = hasLux != hadLux ||
                         (hasLux && (double.IsNaN(_lastDrawnLuxX) || Math.Abs(nextLuxX - _lastDrawnLuxX) >= 0.75));
 
-        if (!ptsChanged && !luxMoved && _lastDrawnPointsVersion == _pointsVersion)
+        bool acOnline = _isAcOnline?.Invoke() ?? _ac;
+        bool capChanged = _lastDrawnCapEnabled != _config.BrightnessCapEnabled
+                          || _lastDrawnCapAc != _config.BrightnessCapAc
+                          || _lastDrawnCapBat != _config.BrightnessCapBattery
+                          || Math.Abs(_lastDrawnGap - Gap) > 0.0001
+                          || _lastDrawnAcOnline != acOnline;
+
+        if (!ptsChanged && !luxMoved && !capChanged && _lastDrawnPointsVersion == _pointsVersion)
             return;
 
+        _lastDrawnCapEnabled = _config.BrightnessCapEnabled;
+        _lastDrawnCapAc = _config.BrightnessCapAc;
+        _lastDrawnCapBat = _config.BrightnessCapBattery;
+        _lastDrawnGap = Gap;
+        _lastDrawnAcOnline = acOnline;
         Redraw();
     }
 

@@ -85,6 +85,9 @@ public sealed class SystemOsdWatcher : IDisposable
     private bool _lastMicMuted;
     private bool _hasMicState;
 
+    private readonly object _micLock = new();
+    private ICaptureDeviceEnumerator? _micEnumr;
+    private MicDeviceNotifyClient? _micDevClient;
     private ICaptureEndpointVolume? _micVol;
     private MicCallback? _micCallback;
     private bool _started;
@@ -229,36 +232,66 @@ public sealed class SystemOsdWatcher : IDisposable
 
     private void StartMicWatcher()
     {
-        if (_micVol is not null) return;
-        try
+        lock (_micLock)
         {
-            var enumr = (ICaptureDeviceEnumerator)new CaptureDeviceEnumerator();
-            if (enumr.GetDefaultAudioEndpoint(DataFlowCapture, RoleConsole, out var dev) == 0 && dev is not null)
+            if (_micEnumr is not null) return;
+            try
             {
-                var iid = typeof(ICaptureEndpointVolume).GUID;
-                if (dev.Activate(ref iid, ClsCtxAll, 0, out var obj) == 0 && obj is ICaptureEndpointVolume vol)
-                {
-                    _micVol = vol;
-                    if (vol.GetMute(out bool muted) == 0)
-                    {
-                        _lastMicMuted = muted;
-                        _hasMicState = true;
-                    }
-                    _micCallback = new MicCallback(this);
-                    _ = vol.RegisterControlChangeNotify(_micCallback);
-                }
-                Marshal.ReleaseComObject(dev);
+                _micEnumr = (ICaptureDeviceEnumerator)new CaptureDeviceEnumerator();
+                _micDevClient = new MicDeviceNotifyClient(this);
+                _ = _micEnumr.RegisterEndpointNotificationCallback(_micDevClient);
+                BindDefaultMicEndpointLocked();
             }
-            Marshal.ReleaseComObject(enumr);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Ex("SystemOsdWatcher.StartMicWatcher", ex);
-            StopMicWatcher();
+            catch (Exception ex)
+            {
+                AppLog.Ex("SystemOsdWatcher.StartMicWatcher", ex);
+                StopMicWatcherLocked();
+            }
         }
     }
 
-    private void StopMicWatcher()
+    private void BindDefaultMicEndpointLocked()
+    {
+        UnbindMicEndpointLocked();
+        if (_disposed || _micEnumr is null) return;
+        try
+        {
+            if (_micEnumr.GetDefaultAudioEndpoint(DataFlowCapture, RoleConsole, out var dev) == 0 && dev is not null)
+            {
+                try
+                {
+                    var iid = typeof(ICaptureEndpointVolume).GUID;
+                    if (dev.Activate(ref iid, ClsCtxAll, 0, out var obj) == 0 && obj is ICaptureEndpointVolume vol)
+                    {
+                        _micVol = vol;
+                        if (vol.GetMute(out bool muted) == 0)
+                        {
+                            _lastMicMuted = muted;
+                            _hasMicState = true;
+                        }
+                        _micCallback = new MicCallback(this);
+                        _ = vol.RegisterControlChangeNotify(_micCallback);
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Ex("SystemOsdWatcher.BindMicEndpoint", ex);
+        }
+    }
+
+    private void RebindDefaultMic()
+    {
+        lock (_micLock)
+        {
+            if (_disposed || _micEnumr is null) return;
+            BindDefaultMicEndpointLocked();
+        }
+    }
+
+    private void UnbindMicEndpointLocked()
     {
         if (_micVol is null) return;
         try
@@ -271,6 +304,29 @@ public sealed class SystemOsdWatcher : IDisposable
         _micVol = null;
         _micCallback = null;
         _hasMicState = false;
+    }
+
+    private void StopMicWatcher()
+    {
+        lock (_micLock)
+            StopMicWatcherLocked();
+    }
+
+    private void StopMicWatcherLocked()
+    {
+        UnbindMicEndpointLocked();
+        if (_micEnumr is not null)
+        {
+            try
+            {
+                if (_micDevClient is not null)
+                    _ = _micEnumr.UnregisterEndpointNotificationCallback(_micDevClient);
+                Marshal.ReleaseComObject(_micEnumr);
+            }
+            catch { /* ignore */ }
+            _micEnumr = null;
+            _micDevClient = null;
+        }
     }
 
     private void OnMicNotify(bool muted)
@@ -311,6 +367,20 @@ public sealed class SystemOsdWatcher : IDisposable
         }
     }
 
+    private sealed class MicDeviceNotifyClient(SystemOsdWatcher owner) : ICaptureNotificationClient
+    {
+        public int OnDeviceStateChanged(string pwstrDeviceId, uint dwNewState) => 0;
+        public int OnDeviceAdded(string pwstrDeviceId) => 0;
+        public int OnDeviceRemoved(string pwstrDeviceId) => 0;
+        public int OnDefaultDeviceChanged(int flow, int role, string pwstrDefaultDeviceId)
+        {
+            if (flow == DataFlowCapture && role == RoleConsole)
+                _ = Task.Run(owner.RebindDefaultMic);
+            return 0;
+        }
+        public int OnPropertyValueChanged(string pwstrDeviceId, nint key) => 0;
+    }
+
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     private class CaptureDeviceEnumerator { }
 
@@ -319,6 +389,19 @@ public sealed class SystemOsdWatcher : IDisposable
     {
         int EnumAudioEndpoints(int dataFlow, int stateMask, out nint ppDevices);
         int GetDefaultAudioEndpoint(int dataFlow, int role, out ICaptureDevice ppDevice);
+        int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string pwstrId, out ICaptureDevice ppDevice);
+        int RegisterEndpointNotificationCallback(ICaptureNotificationClient pClient);
+        int UnregisterEndpointNotificationCallback(ICaptureNotificationClient pClient);
+    }
+
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ICaptureNotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, uint dwNewState);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId);
+        [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string pwstrDefaultDeviceId);
+        [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string pwstrDeviceId, nint key);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

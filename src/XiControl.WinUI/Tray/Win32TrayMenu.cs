@@ -174,12 +174,20 @@ public sealed class Win32TrayMenu : IDisposable
 
             // Performance modes submenu
             string currentName = current is PerfMode cm && PerfModeInfo.LocalizationKey(cm) is string mk ? Loc.T(mk) : "—";
-            foreach (var mode in state.VisiblePerfModes)
+            if (state.VisiblePerfModes.Length == 0)
             {
-                var m = mode;
-                AddItem(hPerfMenu, Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto"),
-                    () => _ = _backend.ExecuteAsync(new SetPerfModeCommand(m)),
-                    current == m);
+                _ = AppendMenuW(hPerfMenu, MF_STRING | MF_GRAYED | MF_DISABLED, nextId++,
+                    snapshot.Revision == 0 ? "Connecting…" : "—");
+            }
+            else
+            {
+                foreach (var mode in state.VisiblePerfModes)
+                {
+                    var m = mode;
+                    AddItem(hPerfMenu, Loc.T(PerfModeInfo.LocalizationKey(m) ?? "mode.auto"),
+                        () => _ = _backend.ExecuteAsync(new SetPerfModeCommand(m)),
+                        current == m);
+                }
             }
             perfAttached = AppendMenuW(hMenu, MF_POPUP, (nuint)hPerfMenu, $"{Loc.T("menu.perf")}:  {currentName}");
 

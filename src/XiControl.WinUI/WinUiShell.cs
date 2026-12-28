@@ -13,6 +13,7 @@ using XiControl.WinUI.Views.Monitor;
 using XiControl.WinUI.Views.Osd;
 using XiControl.WinUI.Views.QuickPanel;
 using XiControl.WinUI.Views.Settings;
+using XiControl.Wmi;
 
 namespace XiControl.WinUI;
 
@@ -42,6 +43,9 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
     private SettingsWindow? _settings;
     private MonitorWindow? _monitor;
     private string _lastSettingsRoute = "home";
+    private PerfMode? _lastTrayMode;
+    private bool _lastTrayLight;
+    private bool _trayIconSynced;
     private bool _disposed;
 
     public WinUiShell()
@@ -83,6 +87,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
         _backend.EventReceived += OnBackendEvent;
         _store.Changed += OnSnapshotChanged;
         _updates.MiManagerUpdateFound += OnMiManagerUpdateFound;
+        ThemeService.AppThemeChanged += OnAppThemeChanged;
 
         // Sync GUI process Loc.Current and mirror cached language in extensions.json for WakeRunning() dialogs
         string initialLang = store.Current.Config.Language;
@@ -96,8 +101,11 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
             Loc.Current = UiPreferencesService.ReadCachedLanguageOrDefault();
         }
 
-        var initIcon = TrayIcons.ForMode(null, Theme.TaskbarIsLight());
-        _tray.Show(initIcon.Handle, "Mi Manager");
+        _lastTrayLight = Theme.TaskbarIsLight();
+        _lastTrayMode = store.Current.State.ActivePerfMode;
+        _trayIconSynced = true;
+        var initIcon = TrayIcons.ForMode(_lastTrayMode, _lastTrayLight);
+        _tray.Show(initIcon.Handle, BuildTrayTooltip(store.Current));
         _tray.LeftClicked += ToggleQuickPanel;
         _tray.RightClicked += () => _trayMenu.ShowAtCursor();
 
@@ -236,6 +244,14 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
     private void OnSnapshotChanged(BackendSnapshot snap, SnapshotChangeFlags flags)
     {
         if (_disposed) return;
+        if ((flags & SnapshotChangeFlags.State) != 0)
+        {
+            UiDispatcher.Post(() =>
+            {
+                if (!_disposed)
+                    SyncTrayFromSnapshot(snap);
+            });
+        }
         if ((flags & SnapshotChangeFlags.Config) != 0)
         {
             ApplyOsdSettings();
@@ -249,6 +265,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                     UiDispatcher.Post(() =>
                     {
                         if (_disposed) return;
+                        SyncTrayFromSnapshot(snap, forceTooltip: true);
                         _settings?.RefreshLocalization();
                         _quickPanel?.RefreshUi();
                         _monitor?.RefreshLocalizedLabels();
@@ -256,6 +273,47 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 }
             }
         }
+    }
+
+    private void OnAppThemeChanged() => UiDispatcher.Post(() =>
+    {
+        if (_disposed) return;
+        ThemeService.InvalidateAccentCache();
+        if (_store is not null)
+            SyncTrayFromSnapshot(_store.Current, forceIcon: true);
+        _trayMenu?.RefreshTheme();
+        _metricIcon?.ThemeChanged();
+        _quickPanel?.ApplyTheme();
+        _osdManager?.ApplyTheme();
+        _monitor?.ApplyTheme();
+    });
+
+    private void SyncTrayFromSnapshot(BackendSnapshot snap, bool forceIcon = false, bool forceTooltip = false)
+    {
+        var mode = snap.State.ActivePerfMode;
+        bool light = Theme.TaskbarIsLight();
+        if (!_trayIconSynced || forceIcon || mode != _lastTrayMode || light != _lastTrayLight)
+        {
+            _lastTrayMode = mode;
+            _lastTrayLight = light;
+            _trayIconSynced = true;
+            var icon = TrayIcons.ForMode(mode, light);
+            _tray.SetIcon(icon.Handle);
+        }
+        if (forceTooltip || snap.Revision > 0)
+            _tray.SetTooltip(BuildTrayTooltip(snap));
+    }
+
+    private static string BuildTrayTooltip(BackendSnapshot snap)
+    {
+        var mode = snap.State.ActivePerfMode;
+        string? modeText = mode is PerfMode pm && PerfModeInfo.LocalizationKey(pm) is string mk ? Loc.T(mk) : null;
+        string? battText = snap.State.BatteryPercent is int pct ? $"{pct}%" : null;
+        if (modeText is null && battText is null)
+            return "Mi Manager";
+        if (modeText is not null && battText is not null)
+            return $"Mi Manager — {modeText} · {battText}";
+        return $"Mi Manager — {modeText ?? battText}";
     }
 
     private void OnMiManagerUpdateFound(ReleaseInfo release) => UiDispatcher.Post(() =>
@@ -295,6 +353,9 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 UiDispatcher.Post(() =>
                 {
                     if (_disposed) return;
+                    _lastTrayMode = ti.Mode;
+                    _lastTrayLight = ti.LightTaskbar;
+                    _trayIconSynced = true;
                     var icon = TrayIcons.ForMode(ti.Mode, ti.LightTaskbar);
                     _tray.SetIcon(icon.Handle);
                 });
@@ -353,12 +414,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 {
                     if (_disposed) return;
                     ThemeService.InvalidateAccentCache();
-                    _trayMenu?.RefreshTheme();
-                    _metricIcon?.ThemeChanged();
-                    _settings?.ApplyTheme();
-                    _quickPanel?.ApplyTheme();
-                    _osdManager?.ApplyTheme();
-                    _monitor?.ApplyTheme();
+                    ThemeService.NotifyAppThemeChanged();
                 });
                 break;
 
@@ -402,6 +458,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
             _store.Changed -= OnSnapshotChanged;
         if (_updates is not null)
             _updates.MiManagerUpdateFound -= OnMiManagerUpdateFound;
+        ThemeService.AppThemeChanged -= OnAppThemeChanged;
 
         _metricIcon?.Dispose();
         _metricIcon = null;

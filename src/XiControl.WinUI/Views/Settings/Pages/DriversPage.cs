@@ -18,11 +18,14 @@ internal static class DriversPage
     private static readonly HashSet<string> QueriedOemServices = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object QueriedLock = new();
 
-    public static UIElement Build(SettingsContext ctx, Action rebuild, bool showHeader = true)
+    public static SettingsPageView Build(SettingsContext ctx, Action rebuild, bool showHeader = true)
     {
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.drivers"), Loc.T("settings.drivers.sub"), showHeader);
         if (!showHeader)
             stack.Children.Add(Win11Ui.Caption(Loc.T("settings.drivers.sub")));
+
+        var dq = stack.DispatcherQueue;
+        int disposed = 0;
 
         stack.Children.Add(Win11Ui.Caption(ForkLoc.T("ext.drivers.privacy")));
 
@@ -35,16 +38,13 @@ internal static class DriversPage
         };
         checkBtn.Click += (_, _) =>
         {
-            var dq = stack.DispatcherQueue;
             _ = Task.Run(async () =>
             {
-                var task = ctx.Drivers.CheckDriversAsync(ct => ctx.Backend.ReadFirmwareVersionsAsync(ct));
-                dq.TryEnqueue(() => rebuild());
-                await task.ConfigureAwait(false);
-                dq.TryEnqueue(() => rebuild());
+                await ctx.Drivers.CheckDriversAsync(ct => ctx.Backend.ReadFirmwareVersionsAsync(ct)).ConfigureAwait(false);
             });
         };
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.drivers.check"), FormatStatusText(r), checkBtn, FluentRegularIcon.WrenchScrewdriver));
+        var checkCard = Win11Ui.Card(Loc.T("settings.drivers.check"), FormatStatusText(r), checkBtn, FluentRegularIcon.WrenchScrewdriver);
+        stack.Children.Add(checkCard);
         stack.Children.Add(Win11Ui.ExternalLinkCard(
             ForkLoc.T("ext.winsettings.update.title"),
             ForkLoc.T("ext.winsettings.update.desc"),
@@ -66,7 +66,60 @@ internal static class DriversPage
             AddDriverResults(stack, r);
         }
 
-        return stack;
+        string lastOemKey = FormatOemKey(ctx.Store.Current.State.OemServices);
+        long lastRevision = ctx.Store.Current.Revision;
+
+        void OnDriversChanged(DriverCheckResult next)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                bool isRun = next.Status == DriverCheckStatus.Running;
+                checkBtn.Content = Loc.T(isRun ? "settings.drivers.status.running" : "settings.drivers.check.btn");
+                checkBtn.IsEnabled = !isRun;
+                checkCard.SetDescription(FormatStatusText(next));
+                if (next.Status is DriverCheckStatus.Ok or DriverCheckStatus.NoMatch or DriverCheckStatus.NoCatalog or DriverCheckStatus.Failed)
+                    rebuild();
+            });
+        }
+
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags flags)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            if ((flags & (SnapshotChangeFlags.State | SnapshotChangeFlags.Capabilities)) == 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                bool justConnected = lastRevision == 0 && next.Revision > 0;
+                lastRevision = next.Revision;
+                string oemKey = FormatOemKey(next.State.OemServices);
+                bool becameConnected = next.Revision > 0 && next.State.OemServices.Length == 0 && !string.IsNullOrEmpty(lastOemKey);
+                if (!string.Equals(oemKey, lastOemKey, StringComparison.Ordinal) || becameConnected)
+                {
+                    lastOemKey = oemKey;
+                    rebuild();
+                }
+                else if (justConnected && next.State.OemServices.Length == 0)
+                {
+                    lock (QueriedLock) QueriedOemServices.Clear();
+                    rebuild();
+                }
+            });
+        }
+
+        ctx.Drivers.Changed += OnDriversChanged;
+        ctx.Store.Changed += OnStoreChanged;
+
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Drivers.Changed -= OnDriversChanged;
+            ctx.Store.Changed -= OnStoreChanged;
+        }));
+
+        static string FormatOemKey(System.Collections.Immutable.ImmutableArray<OemServiceSnapshot> list) =>
+            string.Join("|", list.Select(s => $"{s.ServiceName}:{s.State}:{s.StartType}:{s.PendingTargetState}:{s.LastError}"));
     }
 
     internal static string FormatStatusText(DriverCheckResult r)
@@ -100,8 +153,15 @@ internal static class DriversPage
                 var dq = stack.DispatcherQueue;
                 _ = Task.Run(async () =>
                 {
-                    await ctx.Backend.GetOemServiceAsync(name).ConfigureAwait(false);
-                    dq.TryEnqueue(() => rebuild());
+                    var svc = await ctx.Backend.GetOemServiceAsync(name).ConfigureAwait(false);
+                    if (svc.State == OemServiceState.Unknown)
+                    {
+                        lock (QueriedLock) QueriedOemServices.Remove(name);
+                    }
+                    else
+                    {
+                        dq.TryEnqueue(() => rebuild());
+                    }
                 });
             }
             cached = new OemServiceSnapshot(name, OemServiceState.Unknown, OemStartType.Unknown, null, null);
@@ -127,13 +187,7 @@ internal static class DriversPage
                 desc = ForkLoc.T(prefix + "off");
                 ctl = TwoStepConfirmButton(Loc.T("settings.drivers.oem.enable"), Loc.T("settings.drivers.oem.enable.confirm"), () =>
                 {
-                    _ = Task.Run(async () =>
-                    {
-                        var task = ctx.Backend.ExecuteAsync(new SetOemServiceStateCommand(name, true)).AsTask();
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                        await task.ConfigureAwait(false);
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                    });
+                    _ = ctx.Backend.ExecuteAsync(new SetOemServiceStateCommand(name, true));
                 });
                 break;
             default:
@@ -149,13 +203,7 @@ internal static class DriversPage
                 desc = $"{ForkLoc.T(prefix + "desc")}\n{Loc.T("settings.drivers.oem.status", st, start)}";
                 ctl = TwoStepConfirmButton(Loc.T("settings.drivers.oem.disable"), Loc.T("settings.drivers.oem.disable.confirm"), () =>
                 {
-                    _ = Task.Run(async () =>
-                    {
-                        var task = ctx.Backend.ExecuteAsync(new SetOemServiceStateCommand(name, false)).AsTask();
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                        await task.ConfigureAwait(false);
-                        stack.DispatcherQueue.TryEnqueue(() => rebuild());
-                    });
+                    _ = ctx.Backend.ExecuteAsync(new SetOemServiceStateCommand(name, false));
                 });
                 break;
         }

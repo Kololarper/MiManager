@@ -93,6 +93,7 @@ public sealed partial class SettingsWindow : Window
             e.Cancel = true;
             HideToTray();
         };
+        _appWindow.Changed += OnAppWindowChanged;
 
         PopulateNavigationItems();
         RefreshDeviceIdentity();
@@ -145,9 +146,33 @@ public sealed partial class SettingsWindow : Window
         ShownFromTray?.Invoke();
         ApplyTheme();
         RefreshDeviceIdentity();
+        _ = _ctx.Backend.ExecuteAsync(new RefreshHardwareStateCommand(SyncCareFromFirmware: false));
         _appWindow.Show();
         Activate();
         WindowInterop.BringToFront(this);
+    }
+
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (_allowRealClose || !args.DidPresenterChange) return;
+        if (sender.Presenter is OverlappedPresenter op)
+        {
+            bool minimized = op.State == OverlappedPresenterState.Minimized;
+            if (minimized && IsWindowVisible)
+            {
+                // Pause active page polling/ALS timers while minimized to taskbar.
+                IsWindowVisible = false;
+                _activePageCleanup?.Dispose();
+                _activePageCleanup = null;
+            }
+            else if (!minimized && !IsWindowVisible && sender.IsVisible)
+            {
+                IsWindowVisible = true;
+                RefreshDeviceIdentity();
+                _ = _ctx.Backend.ExecuteAsync(new RefreshHardwareStateCommand(SyncCareFromFirmware: false));
+                RenderActivePage(preserveScroll: true, animateEntrance: false);
+            }
+        }
     }
 
     public void HideToTray()
@@ -171,6 +196,7 @@ public sealed partial class SettingsWindow : Window
         if (_allowRealClose) return;
         _allowRealClose = true;
         IsWindowVisible = false;
+        _appWindow.Changed -= OnAppWindowChanged;
         ThemeService.AppThemeChanged -= ApplyTheme;
         _ctx.Store.Changed -= OnStoreChanged;
         _ctx.UiPrefs.Changed -= OnUiPrefsChanged;

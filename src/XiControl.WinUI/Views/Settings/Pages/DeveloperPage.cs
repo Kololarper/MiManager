@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using XiControl.Contracts;
 using XiControl.Diagnostics;
+using XiControl.Extensions;
 using XiControl.WinUI.Controls;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
@@ -50,14 +52,18 @@ internal static class DeveloperPage
             DiagnosticLogBuffer.Shared.Record("DeveloperConsole", "Opened", "OK");
             DeveloperConsoleWindow.OpenOrActivate(ctx);
         };
-        string consoleSummary =
-            $"{ctx.Backend.GetType().Name} · Rev {snap.Revision} · {DevUi.LogEntrySummary()}" +
-            (overrideCount > 0 ? $" · {overrideCount} override(s)" : "");
-        stack.Children.Add(Win11Ui.Card(
+        int disposed = 0;
+        var dq = stack.DispatcherQueue;
+        string FormatConsoleSummary(long rev, int ovCount) =>
+            $"{ctx.Backend.GetType().Name} · Rev {rev} · {DevUi.LogEntrySummary()}" +
+            (ovCount > 0 ? $" · {ovCount} override(s)" : "");
+
+        var consoleCard = Win11Ui.Card(
             "Developer Console",
-            consoleSummary,
+            FormatConsoleSummary(snap.Revision, overrideCount),
             openBtn,
-            FluentRegularIcon.DeveloperBoard));
+            FluentRegularIcon.DeveloperBoard);
+        stack.Children.Add(consoleCard);
 
         // Direct jump buttons into key Developer Console tabs
         var jumpGrid = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 6) };
@@ -81,36 +87,40 @@ internal static class DeveloperPage
 
         // Quick preferences
         stack.Children.Add(Win11Ui.SectionHeader("Preferences"));
+        var sidebarSwitch = Win11Ui.Switch(prefs.ShowDeveloperOptionsInSidebar, on =>
+        {
+            ctx.UiPrefs.SetShowDeveloperOptionsInSidebar(on);
+            refreshNav();
+        });
         stack.Children.Add(Win11Ui.Card(
             "Show Developer Options in sidebar",
             "Pin this page directly to the main Settings sidebar for quicker access.",
-            Win11Ui.Switch(prefs.ShowDeveloperOptionsInSidebar, on =>
-            {
-                ctx.UiPrefs.SetShowDeveloperOptionsInSidebar(on);
-                refreshNav();
-            }),
+            sidebarSwitch,
             FluentRegularIcon.DeveloperBoard));
 
+        var debugSwitch = Win11Ui.Switch(prefs.DebugModeEnabled, on =>
+        {
+            ctx.UiPrefs.SetDebugModeEnabled(on);
+            DiagnosticLogBuffer.Shared.VerboseEnabled = on;
+            DiagnosticLogBuffer.Shared.Record("DebugMode", $"VerboseTracing={on}", "OK");
+        });
         stack.Children.Add(Win11Ui.Card(
             "Verbose diagnostic tracing",
             "Records IPC/hardware command latencies and AppLog messages in Live Logs.",
-            Win11Ui.Switch(prefs.DebugModeEnabled, on =>
-            {
-                ctx.UiPrefs.SetDebugModeEnabled(on);
-                DiagnosticLogBuffer.Shared.VerboseEnabled = on;
-                DiagnosticLogBuffer.Shared.Record("DebugMode", $"VerboseTracing={on}", "OK");
-            }),
+            debugSwitch,
             FluentRegularIcon.Pulse));
 
+        var preRelSwitch = Win11Ui.Switch(prefs.IncludePreReleasesInUpdates, on =>
+        {
+            ctx.UiPrefs.SetIncludePreReleasesInUpdates(on);
+        });
         stack.Children.Add(Win11Ui.Card(
             "Include pre-releases when checking for updates",
             "Opt in to test GitHub pre-release builds from Settings → About.",
-            Win11Ui.Switch(prefs.IncludePreReleasesInUpdates, on =>
-            {
-                ctx.UiPrefs.SetIncludePreReleasesInUpdates(on);
-            }),
+            preRelSwitch,
             FluentRegularIcon.ArrowSync));
 
+        SettingsCardControl? resetOverridesCard = null;
         if (overrideCount > 0)
         {
             var resetBtn = new Button { Content = "Reset all to Automatic" };
@@ -120,13 +130,56 @@ internal static class DeveloperPage
                 DiagnosticLogBuffer.Shared.Record("Overrides", "Reset all to Automatic", "OK");
                 rebuild();
             };
-            stack.Children.Add(Win11Ui.Card(
+            resetOverridesCard = Win11Ui.Card(
                 "Reset capability overrides",
                 $"{overrideCount} manual override(s) currently active.",
                 resetBtn,
-                FluentRegularIcon.ArrowReset));
+                FluentRegularIcon.ArrowReset);
+            stack.Children.Add(resetOverridesCard);
         }
 
-        return new SettingsPageView(stack, null);
+        bool lastWarnAccepted = prefs.DeveloperOptionsWarningAccepted;
+        int lastOverrideCount = overrideCount;
+
+        void OnStoreChanged(BackendSnapshot next, SnapshotChangeFlags _)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                consoleCard.SetDescription(FormatConsoleSummary(next.Revision, ctx.UiPrefs.Current.CapabilityOverrides?.Count ?? 0));
+            });
+        }
+
+        void OnUiPrefsChanged(UiPreferencesSnapshot next)
+        {
+            if (Volatile.Read(ref disposed) != 0) return;
+            dq.TryEnqueue(() =>
+            {
+                if (Volatile.Read(ref disposed) != 0) return;
+                int nextOv = next.CapabilityOverrides?.Count ?? 0;
+                if (next.DeveloperOptionsWarningAccepted != lastWarnAccepted || (nextOv > 0) != (lastOverrideCount > 0))
+                {
+                    rebuild();
+                    return;
+                }
+                lastOverrideCount = nextOv;
+                if (sidebarSwitch.Tag is Action<bool> s1) s1(next.ShowDeveloperOptionsInSidebar);
+                if (debugSwitch.Tag is Action<bool> s2) s2(next.DebugModeEnabled);
+                if (preRelSwitch.Tag is Action<bool> s3) s3(next.IncludePreReleasesInUpdates);
+                resetOverridesCard?.SetDescription($"{nextOv} manual override(s) currently active.");
+                consoleCard.SetDescription(FormatConsoleSummary(ctx.Store.Current.Revision, nextOv));
+            });
+        }
+
+        ctx.Store.Changed += OnStoreChanged;
+        ctx.UiPrefs.Changed += OnUiPrefsChanged;
+
+        return new SettingsPageView(stack, new DisposableAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            ctx.Store.Changed -= OnStoreChanged;
+            ctx.UiPrefs.Changed -= OnUiPrefsChanged;
+        }));
     }
 }

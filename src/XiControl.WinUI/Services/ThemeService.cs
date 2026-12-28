@@ -3,6 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.UI.ViewManagement;
+using XiControl.SystemIntegration;
 using XiControl.Ui;
 using XiControl.WinUI.Helpers;
 
@@ -30,7 +31,11 @@ public static class ThemeService
         try
         {
             var s = new UISettings();
-            s.ColorValuesChanged += (_, _) => InvalidateAccentCache();
+            s.ColorValuesChanged += (_, _) =>
+            {
+                InvalidateAccentCache();
+                UiDispatcher.Post(NotifyAppThemeChanged);
+            };
             return s;
         }
         catch

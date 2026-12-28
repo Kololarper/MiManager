@@ -97,11 +97,14 @@ internal sealed class QuickPanelSubPages
     public void UpdateInPlace()
     {
         var cfg = _vm.Snapshot.Config;
+        var caps = _vm.Snapshot.Capabilities;
         if (_activeId == QuickSettingsModules.SubPageChargeLimit)
         {
             if (_careToggle is not null && _careToggle.IsOn != cfg.ChargeCareEnabled)
                 _careToggle.IsOn = cfg.ChargeCareEnabled;
-            _careSlider?.SetEnabled(cfg.ChargeCareEnabled);
+            var (careState, careOverridden) = caps.ResolveFeature("BatteryCare", r => r.BatteryCare, _vm.Preferences.CapabilityOverrides);
+            bool careUsable = careState != XiControl.SystemIntegration.FeatureSupportState.Unsupported || careOverridden;
+            _careSlider?.SetEnabled(cfg.ChargeCareEnabled && careUsable);
             _careSlider?.SetValue(cfg.CareLimitPercent, animate: true);
             _careSlider?.RefreshTheme();
             if (_careValueText is not null)
@@ -114,9 +117,15 @@ internal sealed class QuickPanelSubPages
             if (_autoHzToggle is not null && _autoHzToggle.IsOn != cfg.AutoRefreshRateEnabled)
                 _autoHzToggle.IsOn = cfg.AutoRefreshRateEnabled;
             foreach (var (hz, btn) in _acHzButtons)
+            {
+                btn.IsEnabled = cfg.RefreshRateFeatureEnabled;
                 StyleHzChip(btn, active: cfg.AcRefreshRateHz == hz);
+            }
             foreach (var (hz, btn) in _batHzButtons)
+            {
+                btn.IsEnabled = cfg.RefreshRateFeatureEnabled;
                 StyleHzChip(btn, active: cfg.BatteryRefreshRateHz == hz);
+            }
         }
         else if (_activeId == QuickSettingsModules.SubPageQuickShare)
         {

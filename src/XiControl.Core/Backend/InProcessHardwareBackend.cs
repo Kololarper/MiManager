@@ -81,7 +81,8 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         IPowerEvents? powerEventsOverride = null,
         IDisplayEvents? displayEventsOverride = null,
         Action<int>? setUserBrightnessOverride = null,
-        Func<int?>? getBrightnessOverride = null)
+        Func<int?>? getBrightnessOverride = null,
+        bool deferInitialCaps = false)
     {
         _featureStore = featureStore ?? new BackendFeatureStore();
         _featureStore.ImportFromLegacyForkConfigIfNeeded(uiPreferences.Config);
@@ -119,11 +120,12 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         }, "InProcessBackend.Brightness");
 
         _host.StateInvalidated += OnHostStateInvalidated;
+        _host.ExternalBrightnessObserved += OnExternalBrightnessObserved;
+        _host.ExternalTouchpadStateObserved += OnTouchpadToggled;
+        _host.ExternalTouchscreenStateObserved += OnTouchscreenToggled;
         _host.EnergySaverSync.EnergySaverChanged += OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         _host.PowerEvents.PowerModeChanged += OnPowerModeChanged;
-        _host.Controller.TouchpadToggled += OnTouchpadToggled;
-        _host.Controller.TouchscreenToggled += OnTouchscreenToggled;
 
         var initialPower = PowerStatus.Read();
         _lastPowerOnline = PowerLine.IsOnline(initialPower.LineStatus);
@@ -131,7 +133,9 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
         _cachedEnergySaverOn = _host.EnergySaverSync.CachedEnergySaverOn;
         _cachedAutoStartOn = _host.Controller.AutoStartEnabled;
-        _snapshot = BuildSnapshot(Interlocked.Increment(ref _revision));
+        _snapshot = BuildSnapshot(
+            Interlocked.Increment(ref _revision),
+            deferInitialCaps ? SnapshotChangeFlags.State | SnapshotChangeFlags.Config : SnapshotChangeFlags.All);
 
         _powerPollTimer = new Timer(_ => PollPowerStatus(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 
@@ -148,47 +152,105 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     {
         if (_disposed) return Task.CompletedTask;
         _host.Start();
-        PublishSnapshot(SnapshotChangeFlags.All);
+        PublishSnapshot(SnapshotChangeFlags.State | SnapshotChangeFlags.Config);
+
+        // 1. Fast hardware hydration (no schtasks.exe subprocess blocking!)
         _ = Task.Run(async () =>
         {
             try
             {
-                await RefreshLiveStateCoreAsync(syncCareFromFirmware: false).ConfigureAwait(false);
-                if (!_disposed && _capabilityEngine is null)
-                {
-                    var engine = new HardwareCapabilityEngine(
-                        () => $"{SystemInfo.Current.Board}|{SystemInfo.Current.Bios}",
-                        ProbeCapabilitiesReport);
-                    engine.Changed += _ => PublishSnapshot(SnapshotChangeFlags.Capabilities);
-
-                    bool attached;
-                    lock (_snapshotLock)
-                    {
-                        if (_disposed || _capabilityEngine is not null)
-                        {
-                            attached = false;
-                        }
-                        else
-                        {
-                            _capabilityEngine = engine;
-                            attached = true;
-                        }
-                    }
-
-                    if (!attached)
-                    {
-                        engine.Dispose();
-                    }
-                    else
-                    {
-                        engine.InitializeAndStart();
-                        if (!_disposed)
-                            PublishSnapshot(SnapshotChangeFlags.Capabilities);
-                    }
-                }
+                await RefreshLiveStateCoreAsync(
+                    syncCareFromFirmware: false,
+                    includeAutoStart: false,
+                    skipPerfModeIfKnown: true).ConfigureAwait(false);
             }
             catch (Exception ex) { Log.Ex("InProcessBackend.InitialRefresh", ex); }
         }, ct);
+
+        // 2. Capability engine in parallel (loads disk cache instantly when valid)
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (_disposed || _capabilityEngine is not null) return;
+                var engine = new HardwareCapabilityEngine(
+                    () => $"{SystemInfo.Current.Board}|{SystemInfo.Current.Bios}",
+                    ProbeCapabilitiesReport);
+                bool changedFired = false;
+                engine.Changed += _ =>
+                {
+                    changedFired = true;
+                    PublishSnapshot(SnapshotChangeFlags.Capabilities);
+                };
+
+                bool attached;
+                lock (_snapshotLock)
+                {
+                    if (_disposed || _capabilityEngine is not null)
+                        attached = false;
+                    else
+                    {
+                        _capabilityEngine = engine;
+                        attached = true;
+                    }
+                }
+
+                if (!attached)
+                {
+                    engine.Dispose();
+                }
+                else
+                {
+                    engine.InitializeAndStart();
+                    if (!_disposed && !changedFired)
+                        PublishSnapshot(SnapshotChangeFlags.Capabilities);
+                }
+            }
+            catch (Exception ex) { Log.Ex("InProcessBackend.CapabilityInit", ex); }
+        }, ct);
+
+        // 3. Slow subprocess checks (AutoStart / StartMenu) isolated off the critical path
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (_disposed) return;
+                bool autoStart = AutoStart.IsEnabled();
+                bool startMenu = AppController.StartMenuEnabled;
+                bool changed = autoStart != _cachedAutoStartOn || startMenu != _cachedStartMenuShortcut;
+                _cachedAutoStartOn = autoStart;
+                _cachedStartMenuShortcut = startMenu;
+                _host.DeviceState.UpdateAutoStart(autoStart);
+                if (changed && !_disposed)
+                    PublishSnapshot(SnapshotChangeFlags.State);
+            }
+            catch (Exception ex) { Log.Ex("InProcessBackend.StartupTasksCheck", ex); }
+        }, ct);
+
+        // 4. Re-publish capabilities/state once async ALS & TouchpadHaptics probes settle (no upstream callback)
+        _ = Task.Run(async () =>
+        {
+            bool hadAls = _host.Controller.AlsAvailable;
+            bool hadHaptics = _host.Controller.TouchpadHaptics is not null;
+            foreach (int delayMs in new[] { 450, 900, 1800 })
+            {
+                if (_disposed || (hadAls && hadHaptics)) break;
+                try { await Task.Delay(delayMs, ct).ConfigureAwait(false); } catch { break; }
+                if (_disposed) break;
+
+                bool nowAls = _host.Controller.AlsAvailable;
+                bool nowHaptics = _host.Controller.TouchpadHaptics is not null;
+                if (nowAls != hadAls || nowHaptics != hadHaptics)
+                {
+                    hadAls = nowAls;
+                    hadHaptics = nowHaptics;
+                    PublishSnapshot(SnapshotChangeFlags.Capabilities | SnapshotChangeFlags.State);
+                    if (_capabilityEngine is { } eng)
+                        _ = Task.Run(() => eng.RefreshNow());
+                }
+            }
+        }, ct);
+
         return Task.CompletedTask;
     }
 
@@ -427,8 +489,8 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         switch (command)
         {
             case SetPerfModeCommand c:
+                // Only update DeviceState inside _controller.ModeSet when firmware accepts the mode.
                 ctrl.SetMode(c.Mode);
-                _host.DeviceState.UpdatePerfMode(c.Mode);
                 flags = SnapshotChangeFlags.State;
                 break;
 
@@ -712,6 +774,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
             case SetStartMenuShortcutCommand c:
                 AppController.ToggleStartMenu(c.Enabled);
+                _cachedStartMenuShortcut = AppController.StartMenuEnabled;
                 flags = SnapshotChangeFlags.State;
                 break;
 
@@ -851,7 +914,10 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             _oemCache[serviceName] = new OemServiceSnapshot(serviceName, finalView.Info.State, finalView.Info.StartType, finalView.Pending, finalView.Error);
     }
 
-    private async Task RefreshLiveStateCoreAsync(bool syncCareFromFirmware)
+    private async Task RefreshLiveStateCoreAsync(
+        bool syncCareFromFirmware,
+        bool includeAutoStart = true,
+        bool skipPerfModeIfKnown = false)
     {
         await Task.Run(() =>
         {
@@ -860,12 +926,15 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 try { _host.Controller.SyncCareFromFirmware(); } catch { /* ignore */ }
             }
 
-            try
+            if (!skipPerfModeIfKnown || !_host.DeviceState.LastKnownPerfMode.HasValue)
             {
-                var mode = _host.Mifs.GetPerfMode();
-                if (mode is PerfMode m) _host.DeviceState.UpdatePerfMode(m);
+                try
+                {
+                    var mode = _host.Mifs.GetPerfMode();
+                    if (mode is PerfMode m) _host.DeviceState.UpdatePerfMode(m);
+                }
+                catch { /* ignore */ }
             }
-            catch { /* ignore */ }
 
             try
             {
@@ -889,15 +958,28 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             _cachedBrightness = bri;
             _host.DeviceState.UpdateBrightness(bri);
 
-            bool autoStart = AutoStart.IsEnabled();
-            _cachedAutoStartOn = autoStart;
-            _host.DeviceState.UpdateAutoStart(autoStart);
+            if (includeAutoStart)
+            {
+                bool autoStart = AutoStart.IsEnabled();
+                _cachedAutoStartOn = autoStart;
+                _host.DeviceState.UpdateAutoStart(autoStart);
+                _cachedStartMenuShortcut = AppController.StartMenuEnabled;
+            }
         }).ConfigureAwait(false);
 
         PublishSnapshot(SnapshotChangeFlags.State | SnapshotChangeFlags.Config | SnapshotChangeFlags.Capabilities);
     }
 
     private void OnHostStateInvalidated(SnapshotChangeFlags flags) => PublishSnapshot(flags);
+
+    private void OnExternalBrightnessObserved(int level)
+    {
+        int clamped = Math.Clamp(level, 0, 100);
+        if (_cachedBrightness == clamped) return;
+        _cachedBrightness = clamped;
+        _host.DeviceState.UpdateBrightness(clamped);
+        PublishSnapshot(SnapshotChangeFlags.State);
+    }
 
     private void OnTouchpadToggled(bool on)
     {
@@ -938,6 +1020,9 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
         if (online && (onlineChanged || mode == PowerModes.Resume || _cachedAdapterWatts <= 0))
             RefreshAdapterWattsAsync();
+
+        if (mode == PowerModes.Resume)
+            _ = RefreshLiveStateCoreAsync(syncCareFromFirmware: false, includeAutoStart: false);
     }
 
     private void PollPowerStatus()
@@ -1036,6 +1121,11 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         if (_cachedCaps is not null && (flags & SnapshotChangeFlags.Capabilities) == 0)
         {
             caps = _cachedCaps;
+        }
+        else if ((flags & SnapshotChangeFlags.Capabilities) == 0)
+        {
+            // Deferred initial snapshot before pipe creation: avoid blocking WMI/SetupAPI queries.
+            caps = CapabilitiesSnapshot.Empty;
         }
         else
         {
@@ -1280,11 +1370,12 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         _powerPollTimer = null;
 
         _host.StateInvalidated -= OnHostStateInvalidated;
+        _host.ExternalBrightnessObserved -= OnExternalBrightnessObserved;
+        _host.ExternalTouchpadStateObserved -= OnTouchpadToggled;
+        _host.ExternalTouchscreenStateObserved -= OnTouchscreenToggled;
         _host.EnergySaverSync.EnergySaverChanged -= OnEnergySaverChanged;
         _host.DisplayEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _host.PowerEvents.PowerModeChanged -= OnPowerModeChanged;
-        _host.Controller.TouchpadToggled -= OnTouchpadToggled;
-        _host.Controller.TouchscreenToggled -= OnTouchscreenToggled;
 
         _brightnessWriter.Dispose();
         _host.Dispose();

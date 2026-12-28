@@ -26,6 +26,7 @@ public partial class App : Application
 
     private static App? _current;
     private static int _shuttingDown;
+    private static int _uacDeclinedOnce;
 
     public App(InstanceWake wake, bool showOnStartup, bool inProcElevated = false)
     {
@@ -150,12 +151,16 @@ public partial class App : Application
                 await proc.WaitForExitAsync(waitCts.Token).ConfigureAwait(false);
                 if (proc.ExitCode == 0)
                     return;
+                AppLog.Write($"MMHP: schtasks /run '{taskName}' exited with code {proc.ExitCode}; falling back to elevated launch.");
             }
         }
         catch (Exception ex)
         {
             AppLog.Ex("MMHP.SchtasksLaunch", ex);
         }
+
+        if (Volatile.Read(ref _uacDeclinedOnce) != 0)
+            return;
 
         // 2. Fallback: launch sibling MiHardwareService.exe with UAC (handles 1223 decline cleanly).
         string hwExe = Path.Combine(AppContext.BaseDirectory, IpcConstants.HardwareExeName);
@@ -177,6 +182,7 @@ public partial class App : Application
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
+            Volatile.Write(ref _uacDeclinedOnce, 1);
             AppLog.Write("MMHP: user declined UAC elevation; continuing in read-only/degraded UI mode.");
         }
         catch (Exception ex)

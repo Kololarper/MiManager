@@ -156,7 +156,7 @@ public sealed class Win32NotifyIcon : IDisposable
 
     private nint WndProc(nint hWnd, uint msg, nint wParam, nint lParam)
     {
-        if (msg == _taskbarCreatedMsg && _taskbarCreatedMsg != 0 && _added)
+        if (msg == _taskbarCreatedMsg && _taskbarCreatedMsg != 0 && _hIcon != 0)
         {
             _added = false;
             AddOrModify();
