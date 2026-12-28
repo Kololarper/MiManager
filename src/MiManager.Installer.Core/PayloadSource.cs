@@ -151,11 +151,19 @@ public sealed class EmbeddedPayloadSource : IPayloadSource
             if (!string.IsNullOrEmpty(parentDir))
                 Directory.CreateDirectory(parentDir);
 
+            // Track before writing so rollback removes partially written files on mid-file cancellation.
+            incrementalTracker?.Add(entry.FullName);
+
             try
             {
                 using var entryStream = entry.Open();
                 using var fileStream = new FileStream(destFull, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
                 await entryStream.CopyToAsync(fileStream, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(destFull)) File.Delete(destFull); } catch { /* best effort */ }
+                throw;
             }
             catch (UnauthorizedAccessException ex)
             {

@@ -42,6 +42,8 @@ public sealed class Win32TrayMenu : IDisposable
     public Action? OpenSettings;
     public Action? ExitRequested;
     public Func<bool> MonitorVisible = () => false;
+    public Func<bool> MonitorClickThrough = () => false;
+    public Action? DisableMonitorClickThrough;
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
@@ -148,6 +150,8 @@ public sealed class Win32TrayMenu : IDisposable
 
             AddItem(hMenu, ForkLoc.T("ext.home.quickpanel"), () => OpenQuickSettings?.Invoke());
             AddItem(hMenu, Loc.T("menu.monitor"), () => ShowMonitor?.Invoke(), MonitorVisible());
+            if (MonitorClickThrough())
+                AddItem(hMenu, "Disable monitor click-through", () => DisableMonitorClickThrough?.Invoke());
             _ = AppendMenuW(hMenu, MF_SEPARATOR, 0, null);
 
             AddItem(hMenu, Loc.T("menu.charge", cfg.CareLimitPercent),

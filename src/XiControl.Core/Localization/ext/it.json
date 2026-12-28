@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Tastiera accessibilità",
   "ext.winsettings.keys.a11y.desc": "Impostazioni di Windows · Tasti permanenti, tasti filtro e scelta rapida Stamp",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Impostazioni di Windows · Cerca aggiornamenti OS, driver e firmware"
+  "ext.winsettings.update.desc": "Impostazioni di Windows · Cerca aggiornamenti OS, driver e firmware",
+  "ext.osd.cards": "Schede di stato centrate",
+  "ext.osd.cards.desc": "Mostra tasti di blocco, microfono e controlli hardware come schede centrali ben visibili.",
+  "ext.osd.morepos": "Tutte le 9 posizioni",
+  "ext.osd.monitor": "Schermo di destinazione",
+  "ext.osd.monitor.active": "Schermo attivo",
+  "ext.osd.monitor.primary": "Schermo principale",
+  "ext.osd.scrolllock": "Bloc Scorr",
+  "ext.osd.extlocks": "Monitora tastiere esterne",
+  "ext.osd.extmic": "Monitora disattivazione microfono",
+  "ext.osd.categories": "Categorie OSD",
+  "ext.osd.cat.levels": "Luminosità, volume e retroilluminazione",
+  "ext.osd.cat.toggles": "Controlli hardware",
+  "ext.osd.cat.modes": "Modalità prestazioni",
+  "ext.osd.cat.power": "Alimentazione e ricarica",
+  "ext.osd.cat.alerts": "Avvisi e allerte",
+  "ext.osd.backlight.eco": "Modalità Eco attiva"
 }

@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Erişilebilirlik klavyesi",
   "ext.winsettings.keys.a11y.desc": "Windows Ayarlar · Yapışkan tuşlar, filtre tuşları ve Print Screen kısayolu",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows Ayarlar · İşletim sistemi, sürücü ve üretici yazılımı güncelleştirmelerini denetle"
+  "ext.winsettings.update.desc": "Windows Ayarlar · İşletim sistemi, sürücü ve üretici yazılımı güncelleştirmelerini denetle",
+  "ext.osd.cards": "Ortalanmış durum kartları",
+  "ext.osd.cards.desc": "Kilit tuşlarını, mikrofonu ve donanım geçişlerini belirgin ortalanmış kartlar olarak göster.",
+  "ext.osd.morepos": "Tüm 9 konum",
+  "ext.osd.monitor": "Hedef ekran",
+  "ext.osd.monitor.active": "Etkin ekran",
+  "ext.osd.monitor.primary": "Birincil ekran",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Harici klavyeleri izle",
+  "ext.osd.extmic": "Sistem mikrofon sessizliğini izle",
+  "ext.osd.categories": "OSD kategorileri",
+  "ext.osd.cat.levels": "Parlaklık, ses ve arka ışık",
+  "ext.osd.cat.toggles": "Donanım geçişleri",
+  "ext.osd.cat.modes": "Performans modları",
+  "ext.osd.cat.power": "Güç ve şarj",
+  "ext.osd.cat.alerts": "Uyarılar ve bildirimler",
+  "ext.osd.backlight.eco": "Eco modu açık"
 }

@@ -141,6 +141,7 @@ internal sealed class ModifierEdgeSliderController : IDisposable
 
     public event Action<int>? BrightnessChanged;
     public event Action<int>? VolumeChanged;
+    public event Action? VolumeChangedElsewhere;
 
     /// <summary>Reconciles runtime state with config. Call on startup (noRegistryWrite=true) or after user edits.</summary>
     public void Apply(bool allowRegistryChange)
@@ -247,6 +248,7 @@ internal sealed class ModifierEdgeSliderController : IDisposable
             lock (_lock)
             {
                 _gesture.Reset();
+                _scale.Reset();
             }
             _resync = true;
             _volResync = true;
@@ -317,8 +319,8 @@ internal sealed class ModifierEdgeSliderController : IDisposable
             if ((b != 0 || v != 0) && _cfg.TouchpadEdgeHaptics && _pulse is not null)
             {
                 long now = Environment.TickCount64;
-                int minGap = Math.Clamp(_cfg.TouchpadEdgeHapticsMs, 10, 200);
-                if (_pulseFresh || now - _lastPulse >= minGap)
+                int minGap = Math.Clamp(_cfg.TouchpadEdgeHapticsMs, PumpMs, 500);
+                if (_pulseFresh || now - _lastPulse >= minGap - 10)
                 {
                     _pulseFresh = false;
                     _lastPulse = now;
@@ -353,16 +355,27 @@ internal sealed class ModifierEdgeSliderController : IDisposable
         catch (Exception ex) { Log.Ex("ModifierEdgeSliders.Brightness", ex); }
     }
 
-    private void ApplyVolume(int delta)
+    private void ApplyVolume(int taps)
     {
         try
         {
-            _audio ??= new VolumeControl();
+            if (!_cfg.TouchpadEdgeLevelOsd)
+            {
+                // Reuse Windows 11 native volume OSD (matches upstream TouchpadEdgeSliders)
+                KeyActions.VolumeStep(taps);
+                return;
+            }
+            if (_audio is null)
+            {
+                _audio = new VolumeControl();
+                _audio.ForeignChange += () => VolumeChangedElsewhere?.Invoke();
+            }
             if (_volResync)
             {
                 _volResync = false;
                 _audio.Refresh();
             }
+            int delta = (int)(taps * EdgeSlideScale.VolumeTapPercent);
             if (_audio.Step(delta) is int vol)
                 VolumeChanged?.Invoke(vol);
         }

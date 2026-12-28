@@ -100,6 +100,7 @@ public enum KeySlot
 [JsonDerivedType(typeof(PreviewOsdCommand), "preview_osd")]
 [JsonDerivedType(typeof(SetTrayMetricPreferencesCommand), "set_tray_metric_preferences")]
 [JsonDerivedType(typeof(RefreshHardwareStateCommand), "refresh_hardware_state")]
+[JsonDerivedType(typeof(RedetectHardwareCapabilitiesCommand), "redetect_capabilities")]
 public abstract record HardwareCommand;
 
 public sealed record SetUserBrightnessCommand(int Percent) : HardwareCommand;
@@ -194,3 +195,4 @@ public sealed record SetTrayMetricPreferencesCommand(
     string? Kind = null,
     int? PeriodSec = null) : HardwareCommand;
 public sealed record RefreshHardwareStateCommand(bool SyncCareFromFirmware = true) : HardwareCommand;
+public sealed record RedetectHardwareCapabilitiesCommand() : HardwareCommand;

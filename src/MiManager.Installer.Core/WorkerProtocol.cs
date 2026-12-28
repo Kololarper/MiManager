@@ -18,7 +18,7 @@ public sealed class WorkerRequest
 
 public sealed class WorkerMessage
 {
-    public string Kind { get; set; } = ""; // "log" | "progress" | "result"
+    public string Kind { get; set; } = ""; // "log" | "progress" | "result" | "cancel"
     public DateTimeOffset? Timestamp { get; set; }
     public string? Level { get; set; }
     public string? Stage { get; set; }

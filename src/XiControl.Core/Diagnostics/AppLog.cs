@@ -7,6 +7,17 @@ namespace XiControl.Diagnostics;
 public static class AppLog
 {
     public static bool Enabled => Log.Enabled;
-    public static void Write(string message) => Log.Write(message);
-    public static void Ex(string where, Exception ex) => Log.Ex(where, ex);
+
+    public static void Write(string message)
+    {
+        Log.Write(message);
+        if (DiagnosticLogBuffer.Shared.VerboseEnabled)
+            DiagnosticLogBuffer.Shared.Record("AppLog", message, "Info");
+    }
+
+    public static void Ex(string where, Exception ex)
+    {
+        Log.Ex(where, ex);
+        DiagnosticLogBuffer.Shared.Record("AppLog", where, "Failed", ex.Message);
+    }
 }

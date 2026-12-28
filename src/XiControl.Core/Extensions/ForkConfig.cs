@@ -97,6 +97,31 @@ public sealed class ForkConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MonitorCompactMetric { get; set; }
 
+    /// <summary>Whether the floating Hardware Monitor stays pinned above normal windows.</summary>
+    public bool MonitorAlwaysOnTop { get; set; } = true;
+
+    /// <summary>Monitor telemetry refresh interval in milliseconds (500, 1000, or 2000).</summary>
+    public int MonitorIntervalMs { get; set; } = 1000;
+
+    /// <summary>Display binary status/lock/toggle OSDs as prominent centered Windows 11 OEM cards.</summary>
+    public bool OsdCenteredStatusCards { get; set; } = true;
+
+    /// <summary>Target monitor for OSDs: "active" (foreground window display) or "primary".</summary>
+    public string OsdMonitorMode { get; set; } = "active";
+
+    /// <summary>Show a standalone OSD when Scroll Lock is toggled.</summary>
+    public bool OsdScrollLockEnabled { get; set; } = true;
+
+    /// <summary>Watch OS-wide Caps Lock, Num Lock, and Scroll Lock changes (including external keyboards).</summary>
+    public bool OsdExternalLockWatcher { get; set; } = true;
+
+    /// <summary>Watch OS-wide default microphone mute changes via CoreAudio.</summary>
+    public bool OsdExternalMicWatcher { get; set; } = true;
+
+    /// <summary>Optional list of disabled OSD categories ("levels", "locks", "toggles", "modes", "power", "alerts").</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? OsdDisabledCategories { get; set; }
+
     /// <summary>One-time migration flag confirming Monitor preferences were imported from legacy AppConfig.</summary>
     public bool MonitorPreferencesMigrated { get; set; }
 
@@ -247,6 +272,9 @@ public sealed class ForkConfig
         HomeCards = NormalizeIdList(HomeCards);
         MonitorView = NormalizeMonitorView(MonitorView);
         MonitorCompactMetric = NormalizeMonitorMetric(MonitorCompactMetric);
+        MonitorIntervalMs = NormalizeMonitorIntervalMs(MonitorIntervalMs);
+        OsdMonitorMode = NormalizeOsdMonitorMode(OsdMonitorMode);
+        OsdDisabledCategories = NormalizeIdList(OsdDisabledCategories);
         if (MonitorX is null || MonitorY is null)
         {
             MonitorX = null;
@@ -272,6 +300,16 @@ public sealed class ForkConfig
         string m = (metric ?? "").Trim().ToLowerInvariant();
         return m is "power" or "cpu" or "gpu" or "npu" or "ram" or "temp" ? m : null;
     }
+
+    internal static int NormalizeMonitorIntervalMs(int ms) => ms switch
+    {
+        <= 600 => 500,
+        >= 1500 => 2000,
+        _ => 1000,
+    };
+
+    internal static string NormalizeOsdMonitorMode(string? mode) =>
+        string.Equals(mode?.Trim(), "primary", StringComparison.OrdinalIgnoreCase) ? "primary" : "active";
 
     private static List<string>? NormalizeIdList(List<string>? ids)
     {
@@ -303,6 +341,14 @@ public sealed class ForkConfig
         MonitorY = null;
         MonitorView = null;
         MonitorCompactMetric = null;
+        MonitorAlwaysOnTop = true;
+        MonitorIntervalMs = 1000;
+        OsdCenteredStatusCards = true;
+        OsdMonitorMode = "active";
+        OsdScrollLockEnabled = true;
+        OsdExternalLockWatcher = true;
+        OsdExternalMicWatcher = true;
+        OsdDisabledCategories = null;
         SkippedMiManagerVersion = null;
         LastMiManagerUpdateCheckUtc = null;
 

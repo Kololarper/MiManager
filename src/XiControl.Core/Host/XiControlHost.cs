@@ -61,6 +61,7 @@ internal sealed class XiControlHost : IDisposable
     private bool _lastOnline;
     private bool _locked;
     private PerfMode? _shownMode;
+    private long _lastEcoEnterTick;
     private int _controllerShutdownDone;
     private bool _disposed;
 
@@ -301,7 +302,12 @@ internal sealed class XiControlHost : IDisposable
                 _controller.EdgeLevelChanged?.Invoke(EdgeLevel.Brightness, level);
         };
         _modifierEdgeSliders.VolumeChanged += level =>
-            _controller.EdgeLevelChanged?.Invoke(EdgeLevel.Volume, level);
+        {
+            if (_cfg.TouchpadEdgeLevelOsd)
+                _controller.EdgeLevelChanged?.Invoke(EdgeLevel.Volume, level);
+        };
+        _modifierEdgeSliders.VolumeChangedElsewhere += () =>
+            _controller.LevelChangedElsewhere?.Invoke(EdgeLevel.Volume, -1);
 
         _deviceState.UpdateAutoStart(_controller.AutoStartEnabled);
     }
@@ -527,6 +533,8 @@ internal sealed class XiControlHost : IDisposable
         };
         _controller.ModeSet = m =>
         {
+            if (m == PerfMode.Eco && _shownMode != PerfMode.Eco)
+                _lastEcoEnterTick = Environment.TickCount64;
             _hold.Choose(m);
             _shownMode = m;
             _deviceState.UpdatePerfMode(m);
@@ -538,6 +546,8 @@ internal sealed class XiControlHost : IDisposable
         };
         _controller.ModeCycled = m =>
         {
+            if (m == PerfMode.Eco && _shownMode != PerfMode.Eco)
+                _lastEcoEnterTick = Environment.TickCount64;
             _hold.Choose(m);
             _shownMode = m;
             _deviceState.UpdatePerfMode(m);
@@ -679,6 +689,16 @@ internal sealed class XiControlHost : IDisposable
 
     private void OnBacklightKey(byte value)
     {
+        bool isEco = _deviceState.LastKnownPerfMode == PerfMode.Eco || _shownMode == PerfMode.Eco;
+        if (isEco)
+        {
+            // Ignore the automatic shutoff notification EC emits right as Eco mode activates
+            if (value == 0x00 && Environment.TickCount64 - _lastEcoEnterTick < 800)
+                return;
+            _ui.FlashOsd(OsdKind.BacklightOff, Loc.T("osd.backlight"), ForkLoc.T("ext.osd.backlight.eco"));
+            return;
+        }
+
         string sub = value switch
         {
             0x00 => Loc.T("osd.off"),
@@ -824,6 +844,8 @@ internal sealed class XiControlHost : IDisposable
     {
         if (mode is not PerfMode m) return;
         bool changed = _deviceState.LastKnownPerfMode != m;
+        if (m == PerfMode.Eco && changed)
+            _lastEcoEnterTick = Environment.TickCount64;
         _deviceState.UpdatePerfMode(m);
         if (changed && !_disposed)
             StateInvalidated?.Invoke(Contracts.SnapshotChangeFlags.State);

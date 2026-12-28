@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using XiControl.Contracts;
+using XiControl.Diagnostics;
 using XiControl.Extensions;
 using XiControl.Host;
 
@@ -92,7 +93,10 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
             return HardwareCommandResult.Fail(HardwareErrorCode.BackendDisposed, CurrentSnapshot.Revision);
 
         if (!_connected)
+        {
+            DiagnosticLogBuffer.Shared.Record("IPC", command.GetType().Name, "Failed", "Hardware service is reconnecting.");
             return HardwareCommandResult.Fail(HardwareErrorCode.OperationBusy, CurrentSnapshot.Revision, "Hardware service is reconnecting.");
+        }
 
         if (command is SetUserBrightnessCommand briCmd)
         {
@@ -102,10 +106,18 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
         }
 
         long reqId = NextRequestId();
+        var sw = DiagnosticLogBuffer.Shared.VerboseEnabled ? System.Diagnostics.Stopwatch.StartNew() : null;
         var res = await SendRequestAsync(new IpcCommandRequest(reqId, command), reqId, ct).ConfigureAwait(false);
         if (res is IpcCommandResponse cmdRes)
+        {
+            if (!cmdRes.Result.Succeeded)
+                DiagnosticLogBuffer.Shared.Record("IPC", command.GetType().Name, "Failed", cmdRes.Result.ErrorDetail ?? cmdRes.Result.ErrorCode.ToString());
+            else if (sw is not null)
+                DiagnosticLogBuffer.Shared.Record("IPC", $"{command.GetType().Name} ({sw.ElapsedMilliseconds} ms)", "OK");
             return cmdRes.Result;
+        }
 
+        DiagnosticLogBuffer.Shared.Record("IPC", command.GetType().Name, "Failed", "Timed out waiting for hardware service.");
         return HardwareCommandResult.Fail(HardwareErrorCode.TimedOut, CurrentSnapshot.Revision, "Hardware service did not respond in time.");
     }
 
@@ -558,7 +570,7 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
     private long NextRequestId() => Interlocked.Increment(ref _nextRequestId);
 
     private static string GetClientVersion() =>
-        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.0";
+        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.1";
 
     public async ValueTask DisposeAsync()
     {

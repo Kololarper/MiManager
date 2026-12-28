@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 
 namespace MiManager.Installer;
 
@@ -31,7 +32,20 @@ public partial class ConfirmDialog : Window
             OptionCheckBox.Visibility = Visibility.Visible;
         }
 
-        SourceInitialized += (_, _) => DwmHelper.ApplyWindows11Frame(this, FluentTheme.IsDarkTheme);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                DialogResult = false;
+                Close();
+            }
+        };
+    }
+
+    private void OnCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+            DragMove();
     }
 
     private void OnConfirmClick(object sender, RoutedEventArgs e)

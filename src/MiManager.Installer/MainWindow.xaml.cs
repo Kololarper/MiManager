@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using MiManager.Installer.Core;
@@ -9,17 +11,31 @@ namespace MiManager.Installer;
 
 public partial class MainWindow : Window
 {
+    private enum CardView
+    {
+        Idle,
+        Progress,
+        Success,
+        Error
+    }
+
     private readonly InstallerLogger _logger = new();
     private readonly InstallOrchestrator _orchestrator;
     private readonly UserSessionContext _user = UserSessionContext.FromCurrentUser();
     private readonly bool _promptUninstallOnLoad;
 
     private DetectedInstallation _detected = new() { Status = InstallStatus.NotInstalled };
+    private string? _manifestVersion;
     private CancellationTokenSource? _opCts;
+    private Task? _activeOperationTask;
     private bool _isBusy;
+    private bool _isReverting;
+    private bool _allowImmediateClose;
     private bool _detailsExpanded;
+    private bool _locationExpanded;
     private Func<Task>? _lastRetryAction;
     private string? _lastInstalledDir;
+    private bool _successCanOpenApp;
 
     public MainWindow(bool promptUninstallOnLoad = false)
     {
@@ -29,9 +45,9 @@ public partial class MainWindow : Window
         _orchestrator = InstallOrchestrator.CreateDefault(typeof(MainWindow).Assembly, _logger);
         _logger.LogAdded += OnLogAdded;
 
-        SourceInitialized += (_, _) => DwmHelper.ApplyWindows11Frame(this, FluentTheme.IsDarkTheme);
         Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
+        PreviewKeyDown += OnPreviewKeyDown;
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -39,7 +55,7 @@ public partial class MainWindow : Window
         try
         {
             var manifest = new EmbeddedPayloadSource(typeof(MainWindow).Assembly, _logger).LoadManifest();
-            SubtitleText.Text = $"Xiaomi & Redmi Laptop Control • Version {manifest.AppVersion}";
+            _manifestVersion = CleanVersion(manifest.AppVersion);
         }
         catch (Exception ex)
         {
@@ -48,6 +64,7 @@ public partial class MainWindow : Window
 
         _logger.Info($"Mi Manager Setup started (elevated={PathValidator.IsCurrentProcessElevated()}, user={_user.UserName}).");
         RefreshDetectionState();
+        SetView(CardView.Idle);
 
         if (_promptUninstallOnLoad && _detected.Status != InstallStatus.NotInstalled)
         {
@@ -55,22 +72,116 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+    }
+
+    private void OnCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        if (e.OriginalSource is DependencyObject src && IsInteractiveAncestor(src))
+            return;
+        DragMove();
+    }
+
+    private static bool IsInteractiveAncestor(DependencyObject src)
+    {
+        DependencyObject? cur = src;
+        while (cur is not null)
+        {
+            if (cur is Button || cur is TextBox || cur is CheckBox)
+                return true;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
+    private void OnInfoClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new CreditsDialog(_manifestVersion) { Owner = this };
+        dlg.ShowDialog();
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (_allowImmediateClose) return;
+
+        if (_isReverting)
+        {
+            // Wait for active rollback to complete so we never leave half-written files behind.
+            e.Cancel = true;
+            return;
+        }
+
         if (_isBusy)
         {
-            var dlg = new ConfirmDialog(
-                "Operation in progress",
-                "An installation task is still running. Do you want to cancel it and exit?",
-                "Cancel & Exit",
-                isDanger: true) { Owner = this };
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(new Action(async () => await ConfirmCancelAndRevertAsync(closeAfter: true)));
+        }
+    }
 
-            if (dlg.ShowDialog() != true)
-            {
-                e.Cancel = true;
-                return;
-            }
-            _opCts?.Cancel();
+    private async Task ConfirmCancelAndRevertAsync(bool closeAfter)
+    {
+        if (!_isBusy || _isReverting) return;
+
+        var dlg = new ConfirmDialog(
+            "Cancel setup?",
+            "An installation task is still running. Are you sure you want to stop it?\n\nSetup will revert all changes made so far before exiting.",
+            "Cancel & Revert",
+            isDanger: true) { Owner = this };
+
+        if (dlg.ShowDialog() != true) return;
+        if (!_isBusy || _isReverting) return;
+
+        _isReverting = true;
+        CancelOpBtn.IsEnabled = false;
+        CloseBtn.IsEnabled = false;
+        StageText.Text = "Reverting changes…";
+        StageDetailText.Text = "Restoring previous state before closing…";
+        OperationProgress.IsIndeterminate = true;
+        _logger.Warn("Cancellation confirmed by user; reverting changes...");
+        _opCts?.Cancel();
+
+        if (_activeOperationTask is { } active)
+        {
+            try { await active; } catch { /* handled inside RunOperationAsync */ }
+        }
+
+        _isReverting = false;
+        CloseBtn.IsEnabled = true;
+
+        if (closeAfter)
+        {
+            _allowImmediateClose = true;
+            Close();
+        }
+    }
+
+    private void SetView(CardView view)
+    {
+        IdlePanel.Visibility = view == CardView.Idle ? Visibility.Visible : Visibility.Collapsed;
+        ProgressPanel.Visibility = view == CardView.Progress ? Visibility.Visible : Visibility.Collapsed;
+        SuccessPanel.Visibility = view == CardView.Success ? Visibility.Visible : Visibility.Collapsed;
+        ErrorPanel.Visibility = view == CardView.Error ? Visibility.Visible : Visibility.Collapsed;
+
+        LocationPanel.Visibility = (view == CardView.Idle && _locationExpanded) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (view == CardView.Idle)
+        {
+            _detailsExpanded = false;
+            UpdateDetailsVisibility();
+        }
+        else if (view == CardView.Success && SuccessDetailsBtn.Visibility != Visibility.Visible)
+        {
+            _detailsExpanded = false;
+            UpdateDetailsVisibility();
         }
     }
 
@@ -84,50 +195,114 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(InstallPathBox.Text))
                 InstallPathBox.Text = PathValidator.DefaultInstallDirectory;
 
-            InstallBtn.Content = "Install";
-            StatusBadge.Background = (Brush)Application.Current.Resources["BadgeNeutralBgBrush"];
-            StatusBadgeText.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
-            StatusBadgeText.Text = "Not installed";
-            LocationHintText.Text = "Optional — defaults to Program Files";
+            PrimaryActionBtn.Content = "Install";
+            PrimaryActionBtn.MinWidth = 156;
+            ResetBtn.Visibility = Visibility.Collapsed;
+            UninstallLinkBtn.Visibility = Visibility.Collapsed;
+            IdleLinksDot.Visibility = Visibility.Collapsed;
+
+            StatusText.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
+            StatusText.Text = string.IsNullOrWhiteSpace(_manifestVersion) ? "" : $"v{_manifestVersion}";
+            LocationHintText.Text = "Install location (defaults to Program Files)";
         }
         else
         {
             if (!string.IsNullOrWhiteSpace(_detected.InstallDirectory))
                 InstallPathBox.Text = _detected.InstallDirectory;
 
+            ResetBtn.Visibility = Visibility.Visible;
+            UninstallLinkBtn.Visibility = Visibility.Visible;
+            IdleLinksDot.Visibility = Visibility.Visible;
+            PrimaryActionBtn.MinWidth = 120;
+
             if (_detected.Status == InstallStatus.Installed)
             {
-                InstallBtn.Content = "Update / Reinstall";
-                StatusBadge.Background = (Brush)Application.Current.Resources["BadgeSuccessBgBrush"];
-                StatusBadgeText.Foreground = (Brush)Application.Current.Resources["BadgeSuccessFgBrush"];
-                StatusBadgeText.Text = string.IsNullOrWhiteSpace(_detected.Version)
+                string? installedVer = CleanVersion(_detected.Version);
+                bool hasNewerBundle = IsBundledVersionNewer(_manifestVersion, installedVer);
+                PrimaryActionBtn.Content = hasNewerBundle ? "Update" : "Reinstall";
+                StatusText.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
+                StatusText.Text = string.IsNullOrWhiteSpace(installedVer)
                     ? "Installed"
-                    : $"Installed • v{_detected.Version}";
+                    : hasNewerBundle && !string.IsNullOrWhiteSpace(_manifestVersion)
+                        ? $"v{installedVer} → v{_manifestVersion}"
+                        : $"v{installedVer} installed";
                 LocationHintText.Text = $"Currently installed ({_detected.Scope})";
             }
             else
             {
-                InstallBtn.Content = "Reinstall";
-                StatusBadge.Background = (Brush)Application.Current.Resources["BadgeWarningBgBrush"];
-                StatusBadgeText.Foreground = (Brush)Application.Current.Resources["BadgeWarningFgBrush"];
-                StatusBadgeText.Text = "Needs repair";
+                PrimaryActionBtn.Content = "Repair";
+                StatusText.Foreground = (Brush)Application.Current.Resources["WarningTextBrush"];
+                StatusText.Text = "Needs repair";
                 LocationHintText.Text = "Existing installation appears incomplete";
             }
         }
 
-        UpdateButtonStates();
+        UpdateCustomPathHint();
+        UpdateInteractiveState();
     }
 
-    private void UpdateButtonStates()
+    private static string? CleanVersion(string? raw)
     {
-        bool installed = _detected.Status != InstallStatus.NotInstalled;
-        InstallBtn.IsEnabled = !_isBusy;
-        RepairBtn.IsEnabled = !_isBusy && installed;
-        FactoryResetBtn.IsEnabled = !_isBusy && installed;
-        UninstallBtn.IsEnabled = !_isBusy && installed;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return raw.Split('+')[0].Trim();
+    }
+
+    private static bool IsBundledVersionNewer(string? bundled, string? installed)
+    {
+        if (string.IsNullOrWhiteSpace(bundled) || string.IsNullOrWhiteSpace(installed))
+            return true;
+        if (ConfigCompatibilityInspector.TryParseVersion(bundled, out var bv) &&
+            ConfigCompatibilityInspector.TryParseVersion(installed, out var iv))
+        {
+            return bv > iv;
+        }
+        return !string.Equals(bundled.Trim(), installed.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void UpdateCustomPathHint()
+    {
+        string current = InstallPathBox.Text.Trim().TrimEnd('\\');
+        string baseline = (_detected.Status != InstallStatus.NotInstalled && !string.IsNullOrWhiteSpace(_detected.InstallDirectory))
+            ? _detected.InstallDirectory.TrimEnd('\\')
+            : PathValidator.DefaultInstallDirectory.TrimEnd('\\');
+
+        bool isCustom = !string.IsNullOrWhiteSpace(current) &&
+                        !string.Equals(current, baseline, StringComparison.OrdinalIgnoreCase);
+
+        if (isCustom)
+        {
+            CustomPathHint.Text = current;
+            CustomPathHint.ToolTip = current;
+            CustomPathHint.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CustomPathHint.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateInteractiveState()
+    {
+        PrimaryActionBtn.IsEnabled = !_isBusy;
+        ResetBtn.IsEnabled = !_isBusy && _detected.Status != InstallStatus.NotInstalled;
+        UninstallLinkBtn.IsEnabled = !_isBusy && _detected.Status != InstallStatus.NotInstalled;
+        LocationToggleBtn.IsEnabled = !_isBusy;
         InstallPathBox.IsEnabled = !_isBusy;
         BrowseBtn.IsEnabled = !_isBusy;
-        CancelOpBtn.IsEnabled = _isBusy;
+        CancelOpBtn.IsEnabled = _isBusy && !_isReverting;
+    }
+
+    private void OnInstallPathChanged(object sender, TextChangedEventArgs e)
+    {
+        if (CustomPathHint is not null)
+            UpdateCustomPathHint();
+    }
+
+    private void OnToggleLocationClick(object sender, RoutedEventArgs e)
+    {
+        _locationExpanded = !_locationExpanded;
+        LocationPanel.Visibility = _locationExpanded ? Visibility.Visible : Visibility.Collapsed;
+        LocationToggleBtn.Content = _locationExpanded ? "Hide location" : "Change location";
     }
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
@@ -143,7 +318,6 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
         {
             string selected = dialog.FolderName.TrimEnd('\\');
-            // Append \Mi Manager automatically if user picks a root container like C:\Program Files
             if (!string.Equals(Path.GetFileName(selected), "Mi Manager", StringComparison.OrdinalIgnoreCase) &&
                 !File.Exists(Path.Combine(selected, "MiManager.exe")) &&
                 Directory.Exists(selected) &&
@@ -155,14 +329,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnInstallClick(object sender, RoutedEventArgs e)
+    private async void OnPrimaryActionClick(object sender, RoutedEventArgs e)
     {
         await ExecuteInstallFlowAsync();
-    }
-
-    private async void OnRepairClick(object sender, RoutedEventArgs e)
-    {
-        await ExecuteRepairFlowAsync();
     }
 
     private async void OnFactoryResetClick(object sender, RoutedEventArgs e)
@@ -186,11 +355,14 @@ public partial class MainWindow : Window
         }
         catch (InstallerException ix)
         {
-            ShowResultBanner(InstallerResult.FromException(ix), null);
+            ShowErrorView(InstallerResult.FromException(ix));
             return;
         }
 
         AlreadyInstalledMode alreadyMode = AlreadyInstalledMode.InPlaceUpdate;
+        string progressVerb = "Installing…";
+        string successTitle = "Successfully installed";
+
         if (_detected.Status != InstallStatus.NotInstalled &&
             !string.IsNullOrWhiteSpace(_detected.InstallDirectory))
         {
@@ -201,23 +373,36 @@ public partial class MainWindow : Window
 
             if (sameDir)
             {
-                var confirm = new ConfirmDialog(
-                    "Mi Manager is already installed",
-                    $"Mi Manager ({_detected.Version ?? "current"}) is already installed at:\n{_detected.InstallDirectory}\n\nReinstalling here will update all application files and preserve your user configuration.",
-                    "Update / Reinstall") { Owner = this };
-
-                if (confirm.ShowDialog() != true) return;
                 alreadyMode = AlreadyInstalledMode.InPlaceUpdate;
+                if (_detected.Status == InstallStatus.Damaged)
+                {
+                    progressVerb = "Repairing…";
+                    successTitle = "Repair complete";
+                }
+                else if (IsBundledVersionNewer(_manifestVersion, _detected.Version))
+                {
+                    progressVerb = "Updating…";
+                    successTitle = string.IsNullOrWhiteSpace(_manifestVersion)
+                        ? "Successfully updated"
+                        : $"Updated to v{_manifestVersion}";
+                }
+                else
+                {
+                    progressVerb = "Reinstalling…";
+                    successTitle = "Reinstall complete";
+                }
             }
             else
             {
                 var confirm = new ConfirmDialog(
-                    "Mi Manager is already installed",
-                    $"Mi Manager is already installed at:\n{_detected.InstallDirectory}\n\nTo avoid duplicate installations, moving to '{targetDir}' will remove the previous copy while preserving your user configuration.",
-                    "Move to new location") { Owner = this };
+                    "Move installation?",
+                    $"Mi Manager is currently installed at:\n{_detected.InstallDirectory}\n\nMoving to '{targetDir}' removes the old copy after the new one finishes installing. Your settings are preserved.",
+                    "Move here") { Owner = this };
 
                 if (confirm.ShowDialog() != true) return;
                 alreadyMode = AlreadyInstalledMode.MigrateToTarget;
+                progressVerb = "Moving installation…";
+                successTitle = "Moved & updated";
             }
         }
 
@@ -228,7 +413,7 @@ public partial class MainWindow : Window
             _logger.Warn($"Incompatible configuration detected: {compat.Reason}");
             var cleanConfirm = new ConfirmDialog(
                 "Incompatible configuration detected",
-                $"{compat.Reason}\n\nTo prevent crashes or broken behavior, Mi Manager Setup needs to perform a clean configuration install.\n\nYour existing config files will be backed up first (system recovery data stays protected), and fresh default settings will be created on next launch.\n\nAccept clean install to continue, or Cancel to keep everything as it is.",
+                $"{compat.Reason}\n\nTo prevent crashes or broken behavior, Setup needs to perform a clean configuration install.\n\nYour existing config files will be backed up first (system recovery data stays protected), and fresh default settings will be created on next launch.",
                 "Clean Install",
                 isDanger: true) { Owner = this };
 
@@ -242,71 +427,45 @@ public partial class MainWindow : Window
 
         _lastRetryAction = ExecuteInstallFlowAsync;
 
-        await RunOperationAsync(async (progress, ct) =>
-        {
-            bool needsElevation = _orchestrator.NeedsElevation(
-                InstallerOperation.Install, targetDir, _user, PathValidator.IsCurrentProcessElevated());
-
-            if (needsElevation)
+        await RunOperationAsync(
+            initialStage: progressVerb,
+            successTitleOverride: successTitle,
+            allowLaunchOnSuccess: true,
+            action: async (progress, ct) =>
             {
-                return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                bool needsElevation = _orchestrator.NeedsElevation(
+                    InstallerOperation.Install, targetDir, _user, PathValidator.IsCurrentProcessElevated());
+
+                if (needsElevation)
                 {
-                    Operation = InstallerOperation.Install,
+                    return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                    {
+                        Operation = InstallerOperation.Install,
+                        TargetDirectory = targetDir,
+                        AlreadyInstalledMode = alreadyMode,
+                        CleanUserConfig = cleanUserConfig,
+                        SetupExecutablePath = Environment.ProcessPath,
+                        User = _user
+                    }, _logger, progress, ct);
+                }
+
+                return await _orchestrator.InstallAsync(new InstallOptions
+                {
                     TargetDirectory = targetDir,
                     AlreadyInstalledMode = alreadyMode,
                     CleanUserConfig = cleanUserConfig,
                     SetupExecutablePath = Environment.ProcessPath,
                     User = _user
-                }, _logger, progress, ct);
-            }
-
-            return await _orchestrator.InstallAsync(new InstallOptions
-            {
-                TargetDirectory = targetDir,
-                AlreadyInstalledMode = alreadyMode,
-                CleanUserConfig = cleanUserConfig,
-                SetupExecutablePath = Environment.ProcessPath,
-                User = _user
-            }, progress, ct);
-        }, allowLaunchOnSuccess: true);
-    }
-
-    private async Task ExecuteRepairFlowAsync()
-    {
-        string? targetDir = _detected.InstallDirectory ?? InstallPathBox.Text.Trim();
-        _lastRetryAction = ExecuteRepairFlowAsync;
-
-        await RunOperationAsync(async (progress, ct) =>
-        {
-            bool needsElevation = _orchestrator.NeedsElevation(
-                InstallerOperation.Repair, targetDir, _user, PathValidator.IsCurrentProcessElevated());
-
-            if (needsElevation)
-            {
-                return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
-                {
-                    Operation = InstallerOperation.Repair,
-                    TargetDirectory = targetDir,
-                    SetupExecutablePath = Environment.ProcessPath,
-                    User = _user
-                }, _logger, progress, ct);
-            }
-
-            return await _orchestrator.RepairAsync(new RepairOptions
-            {
-                TargetDirectory = targetDir,
-                SetupExecutablePath = Environment.ProcessPath,
-                User = _user
-            }, progress, ct);
-        }, allowLaunchOnSuccess: true);
+                }, progress, ct);
+            });
     }
 
     private async Task ExecuteFactoryResetFlowAsync()
     {
         var confirm = new ConfirmDialog(
-            "Reset user configuration?",
-            $"This resets Mi Manager's user settings by removing:\n• {_user.MiManagerDataDir}\\config.json\n• {_user.MiManagerDataDir}\\extensions.json\n\nMi Manager will recreate fresh default settings on its next launch.\n\nInstalled application files, shortcuts, dependencies, and logs will be preserved.",
-            "Factory Reset",
+            "Reset user settings?",
+            $"This removes Mi Manager's saved configuration from:\n{_user.MiManagerDataDir}\n\nFresh defaults are created on the next launch. App files, shortcuts, and logs stay untouched.",
+            "Reset",
             isDanger: false) { Owner = this };
 
         if (confirm.ShowDialog() != true) return;
@@ -314,38 +473,42 @@ public partial class MainWindow : Window
         string? installDir = _detected.InstallDirectory;
         _lastRetryAction = ExecuteFactoryResetFlowAsync;
 
-        await RunOperationAsync(async (progress, ct) =>
-        {
-            bool needsElevation = _orchestrator.NeedsElevation(
-                InstallerOperation.FactoryReset, installDir, _user, PathValidator.IsCurrentProcessElevated());
-
-            if (needsElevation)
+        await RunOperationAsync(
+            initialStage: "Resetting settings…",
+            successTitleOverride: "Settings reset",
+            allowLaunchOnSuccess: true,
+            action: async (progress, ct) =>
             {
-                return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                bool needsElevation = _orchestrator.NeedsElevation(
+                    InstallerOperation.FactoryReset, installDir, _user, PathValidator.IsCurrentProcessElevated());
+
+                if (needsElevation)
                 {
-                    Operation = InstallerOperation.FactoryReset,
-                    TargetDirectory = installDir,
-                    User = _user
-                }, _logger, progress, ct);
-            }
+                    return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                    {
+                        Operation = InstallerOperation.FactoryReset,
+                        TargetDirectory = installDir,
+                        User = _user
+                    }, _logger, progress, ct);
+                }
 
-            return await _orchestrator.FactoryResetAsync(new FactoryResetOptions
-            {
-                InstallDirectory = installDir,
-                User = _user
-            }, progress, ct);
-        }, allowLaunchOnSuccess: true);
+                return await _orchestrator.FactoryResetAsync(new FactoryResetOptions
+                {
+                    InstallDirectory = installDir,
+                    User = _user
+                }, progress, ct);
+            });
     }
 
     private async Task ExecuteUninstallFlowAsync()
     {
         string installDir = _detected.InstallDirectory ?? InstallPathBox.Text.Trim();
         var confirm = new ConfirmDialog(
-            "Uninstall Mi Manager",
-            $"This will remove Mi Manager from:\n{installDir}\n\nShortcuts and Windows registrations will be removed. Shared runtimes such as .NET 8 will be preserved.",
+            "Uninstall Mi Manager?",
+            $"This removes Mi Manager from:\n{installDir}\n\nShortcuts and Windows registrations will be removed. Shared runtimes such as .NET 8 are preserved.",
             "Uninstall",
             isDanger: true,
-            checkBoxLabel: $"Also remove my user configuration ({_user.MiManagerDataDir})",
+            checkBoxLabel: $"Also remove my settings ({_user.MiManagerDataDir})",
             checkBoxDefault: false) { Owner = this };
 
         if (confirm.ShowDialog() != true) return;
@@ -359,52 +522,60 @@ public partial class MainWindow : Window
 
         _lastRetryAction = ExecuteUninstallFlowAsync;
 
-        await RunOperationAsync(async (progress, ct) =>
-        {
-            bool needsElevation = _orchestrator.NeedsElevation(
-                InstallerOperation.Uninstall, installDir, _user, PathValidator.IsCurrentProcessElevated());
-
-            if (needsElevation)
+        await RunOperationAsync(
+            initialStage: "Uninstalling…",
+            successTitleOverride: "Mi Manager uninstalled",
+            allowLaunchOnSuccess: false,
+            action: async (progress, ct) =>
             {
-                return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                bool needsElevation = _orchestrator.NeedsElevation(
+                    InstallerOperation.Uninstall, installDir, _user, PathValidator.IsCurrentProcessElevated());
+
+                if (needsElevation)
                 {
-                    Operation = InstallerOperation.Uninstall,
-                    TargetDirectory = installDir,
+                    return await ElevatedWorker.RunElevatedAsync(new WorkerRequest
+                    {
+                        Operation = InstallerOperation.Uninstall,
+                        TargetDirectory = installDir,
+                        RemoveUserConfiguration = removeConfig,
+                        DeferSelfDeletion = deferSelf,
+                        User = _user
+                    }, _logger, progress, ct);
+                }
+
+                return await _orchestrator.UninstallAsync(new UninstallOptions
+                {
+                    InstallDirectory = installDir,
                     RemoveUserConfiguration = removeConfig,
                     DeferSelfDeletion = deferSelf,
                     User = _user
-                }, _logger, progress, ct);
-            }
-
-            return await _orchestrator.UninstallAsync(new UninstallOptions
-            {
-                InstallDirectory = installDir,
-                RemoveUserConfiguration = removeConfig,
-                DeferSelfDeletion = deferSelf,
-                User = _user
-            }, progress, ct);
-        }, allowLaunchOnSuccess: false);
+                }, progress, ct);
+            });
     }
 
     private async Task RunOperationAsync(
-        Func<IProgress<InstallerProgress>, CancellationToken, Task<InstallerResult>> action,
-        bool allowLaunchOnSuccess)
+        string initialStage,
+        string successTitleOverride,
+        bool allowLaunchOnSuccess,
+        Func<IProgress<InstallerProgress>, CancellationToken, Task<InstallerResult>> action)
     {
         _isBusy = true;
         _opCts?.Dispose();
         _opCts = new CancellationTokenSource();
 
-        ResultBanner.Visibility = Visibility.Collapsed;
-        ProgressPanel.Visibility = Visibility.Visible;
-        StageText.Text = "Preparing...";
+        _locationExpanded = false;
+        LocationToggleBtn.Content = "Change location";
+        StageText.Text = initialStage;
         StageDetailText.Text = "";
         OperationProgress.IsIndeterminate = true;
         OperationProgress.Value = 0;
-        UpdateButtonStates();
+        SetView(CardView.Progress);
+        UpdateInteractiveState();
 
         var progress = new Progress<InstallerProgress>(p =>
         {
-            StageText.Text = p.Stage;
+            if (!string.IsNullOrWhiteSpace(p.Stage))
+                StageText.Text = p.Stage;
             StageDetailText.Text = p.Detail;
             if (p.Percent < 0)
             {
@@ -417,74 +588,95 @@ public partial class MainWindow : Window
             }
         });
 
-        InstallerResult result;
+        var opTask = RunCoreAsync(action, progress, _opCts.Token);
+        _activeOperationTask = opTask;
+
+        InstallerResult result = await opTask;
+
+        _activeOperationTask = null;
+        _isBusy = false;
+        RefreshDetectionState();
+
+        if (result.Success)
+            ShowSuccessView(result, successTitleOverride, allowLaunchOnSuccess ? result.InstalledPath : null);
+        else
+            ShowErrorView(result);
+    }
+
+    private async Task<InstallerResult> RunCoreAsync(
+        Func<IProgress<InstallerProgress>, CancellationToken, Task<InstallerResult>> action,
+        IProgress<InstallerProgress> progress,
+        CancellationToken ct)
+    {
         try
         {
-            result = await action(progress, _opCts.Token);
+            return await action(progress, ct);
         }
         catch (Exception ex)
         {
             _logger.Error("Unhandled installer exception.", ex);
-            result = InstallerResult.FromException(ex);
+            return InstallerResult.FromException(ex);
         }
-        finally
-        {
-            _isBusy = false;
-            ProgressPanel.Visibility = Visibility.Collapsed;
-            RefreshDetectionState();
-        }
-
-        ShowResultBanner(result, allowLaunchOnSuccess ? result.InstalledPath : null);
     }
 
-    private void ShowResultBanner(InstallerResult result, string? launchDir)
+    private void ShowSuccessView(InstallerResult result, string title, string? launchDir)
     {
-        ResultBanner.Visibility = Visibility.Visible;
         _lastInstalledDir = launchDir;
+        SuccessTitleText.Text = title;
 
-        if (result.Success && result.RebootRequired)
+        var notes = new List<string>();
+        if (result.RebootRequired)
+            notes.Add("Restart Windows to finish .NET 8 Runtime setup.");
+        if (result.Warnings.Count > 0)
+            notes.Add(result.Warnings.Count == 1
+                ? result.Warnings[0]
+                : $"{result.Warnings.Count} note(s) — click Details to review.");
+
+        if (notes.Count > 0)
         {
-            ResultBanner.Background = (Brush)Application.Current.Resources["InfoWarningBgBrush"];
-            ResultBanner.BorderBrush = (Brush)Application.Current.Resources["InfoWarningBorderBrush"];
-        }
-        else if (result.Success && result.Warnings.Count > 0)
-        {
-            ResultBanner.Background = (Brush)Application.Current.Resources["InfoWarningBgBrush"];
-            ResultBanner.BorderBrush = (Brush)Application.Current.Resources["InfoWarningBorderBrush"];
-        }
-        else if (result.Success)
-        {
-            ResultBanner.Background = (Brush)Application.Current.Resources["InfoSuccessBgBrush"];
-            ResultBanner.BorderBrush = (Brush)Application.Current.Resources["InfoSuccessBorderBrush"];
+            SuccessNoteText.Text = string.Join("\n", notes);
+            SuccessNoteText.Visibility = Visibility.Visible;
         }
         else
         {
-            ResultBanner.Background = (Brush)Application.Current.Resources["InfoErrorBgBrush"];
-            ResultBanner.BorderBrush = (Brush)Application.Current.Resources["InfoErrorBorderBrush"];
+            SuccessNoteText.Visibility = Visibility.Collapsed;
         }
 
-        ResultTitleText.Text = result.Title;
-        string body = result.Message;
-        if (result.Warnings.Count > 0)
-            body += "\n\nNote: " + string.Join("\n", result.Warnings);
-        if (!result.Success && result.ExitCode is int code)
-            body += $" (Exit code: {code})";
-        ResultMessageText.Text = body;
+        _successCanOpenApp = !string.IsNullOrWhiteSpace(launchDir) &&
+                             File.Exists(Path.Combine(launchDir, "MiManager.exe"));
+        SuccessActionBtn.Content = _successCanOpenApp ? "Open" : "Close";
 
-        bool showLaunch = result.Success && !string.IsNullOrWhiteSpace(launchDir) &&
-                          File.Exists(Path.Combine(launchDir, "MiManager.exe"));
-        bool showRetry = !result.Success && result.IsRecoverable && _lastRetryAction is not null;
+        bool hasWarnings = result.Warnings.Count > 0;
+        SuccessDetailsBtn.Visibility = hasWarnings ? Visibility.Visible : Visibility.Collapsed;
+        SuccessFooterPanel.Visibility = hasWarnings ? Visibility.Visible : Visibility.Collapsed;
+        SuccessActionBtn.Margin = hasWarnings ? new Thickness(0, 22, 0, 0) : new Thickness(0, 24, 0, 28);
 
-        LaunchAppBtn.Visibility = showLaunch ? Visibility.Visible : Visibility.Collapsed;
-        RetryBtn.Visibility = showRetry ? Visibility.Visible : Visibility.Collapsed;
-        ResultActionsPanel.Visibility = (showLaunch || showRetry) ? Visibility.Visible : Visibility.Collapsed;
+        SetView(CardView.Success);
     }
 
-    private void OnCancelOpClick(object sender, RoutedEventArgs e)
+    private void ShowErrorView(InstallerResult result)
     {
-        _logger.Warn("Cancellation requested by user...");
-        CancelOpBtn.IsEnabled = false;
-        _opCts?.Cancel();
+        bool cancelled = result.ErrorCode == InstallerErrorCode.OperationCancelled;
+        ErrorTitleText.Text = cancelled ? "Cancelled — changes reverted" : result.Title;
+        ErrorTitleText.Foreground = (Brush)Application.Current.Resources[cancelled ? "TextPrimaryBrush" : "DangerTextBrush"];
+
+        string body = cancelled
+            ? "Setup stopped and restored the previous state."
+            : result.Message;
+        if (!cancelled && result.ExitCode is int code)
+            body += $" (Exit code: {code})";
+        ErrorMessageText.Text = body;
+
+        bool showRetry = !cancelled && result.IsRecoverable && _lastRetryAction is not null;
+        RetryBtn.Visibility = showRetry ? Visibility.Visible : Visibility.Collapsed;
+        RetryBtn.Margin = showRetry ? new Thickness(0, 0, 8, 0) : new Thickness(0);
+
+        SetView(CardView.Error);
+    }
+
+    private async void OnCancelOpClick(object sender, RoutedEventArgs e)
+    {
+        await ConfirmCancelAndRevertAsync(closeAfter: false);
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e)
@@ -493,16 +685,32 @@ public partial class MainWindow : Window
             await _lastRetryAction();
     }
 
-    private void OnLaunchAppClick(object sender, RoutedEventArgs e)
+    private void OnBackToIdleClick(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_lastInstalledDir)) return;
+        RefreshDetectionState();
+        SetView(CardView.Idle);
+    }
+
+    private void OnSuccessActionClick(object sender, RoutedEventArgs e)
+    {
+        if (!_successCanOpenApp || string.IsNullOrWhiteSpace(_lastInstalledDir))
+        {
+            _allowImmediateClose = true;
+            Close();
+            return;
+        }
+
         string exe = Path.Combine(_lastInstalledDir, "MiManager.exe");
-        if (!File.Exists(exe)) return;
+        if (!File.Exists(exe))
+        {
+            _allowImmediateClose = true;
+            Close();
+            return;
+        }
 
         try
         {
-            // Executed from the unelevated installer UI via ShellExecute so MiManager's own UAC manifest
-            // handles elevation cleanly if needed, and in 0.3.x the GUI starts unelevated by design.
+            // Setup runs unelevated (asInvoker), so ShellExecute launches Mi Manager cleanly as the user.
             Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
@@ -511,31 +719,38 @@ public partial class MainWindow : Window
                 UseShellExecute = true
             });
             _logger.Info($"Launched '{exe} --show' from installer.");
+            _allowImmediateClose = true;
+            Close();
         }
         catch (Exception ex)
         {
             _logger.Error("Failed to launch Mi Manager.", ex);
-            ShowResultBanner(new InstallerResult
+            ShowErrorView(new InstallerResult
             {
                 Success = false,
                 ErrorCode = InstallerErrorCode.UnexpectedError,
                 Title = "Could not launch Mi Manager",
                 Message = ex.Message,
                 IsRecoverable = false
-            }, null);
+            });
         }
     }
 
     private void OnToggleDetailsClick(object sender, RoutedEventArgs e)
     {
         _detailsExpanded = !_detailsExpanded;
-        DiagnosticPanel.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        CopyLogBtn.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        SaveLogBtn.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        DetailsToggleBtn.Content = _detailsExpanded ? "▾ Hide details" : "▸ View details";
-
+        UpdateDetailsVisibility();
         if (_detailsExpanded)
             LogTextBox.ScrollToEnd();
+    }
+
+    private void UpdateDetailsVisibility()
+    {
+        DiagnosticContainer.Visibility = _detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        string label = _detailsExpanded ? "Hide details" : "Details";
+        ProgressDetailsBtn.Content = label;
+        ErrorDetailsBtn.Content = label;
+        SuccessDetailsBtn.Content = label;
     }
 
     private void OnCopyLogClick(object sender, RoutedEventArgs e)

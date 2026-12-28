@@ -40,7 +40,7 @@ internal static class ElevatedWorker
 
             using var pipe = NamedPipeServerStreamAcl.Create(
                 pipeName,
-                PipeDirection.In,
+                PipeDirection.InOut,
                 1,
                 PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous,
@@ -115,52 +115,101 @@ internal static class ElevatedWorker
                 }
 
                 InstallerResult? finalResult = null;
-                using var reader = new StreamReader(pipe, Encoding.UTF8);
+                var utf8NoBom = new UTF8Encoding(false);
+                using var reader = new StreamReader(pipe, utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                var writerLock = new object();
+                using var readCts = new CancellationTokenSource();
+                int cancelSent = 0;
 
+                // Cooperative cancel: ask the elevated worker to roll back cleanly instead of hard-killing it.
+                // Only fall back to killing the process if it fails to exit within 45 seconds after cancellation.
                 using var cancelReg = ct.Register(() =>
                 {
+                    if (Interlocked.Exchange(ref cancelSent, 1) != 0) return;
+
+                    progress?.Report(new InstallerProgress("Reverting changes...", "Waiting for setup to restore previous state...", -1));
+                    localLogger.Warn("Sending cancellation request to elevated worker; waiting for rollback...");
+                    byte[] payload = utf8NoBom.GetBytes(JsonSerializer.Serialize(new WorkerMessage { Kind = "cancel" }, JsonOpts) + "\n");
+                    lock (writerLock)
+                    {
+                        try
+                        {
+                            if (pipe.IsConnected)
+                                pipe.Write(payload, 0, payload.Length);
+                        }
+                        catch { /* worker may already be exiting */ }
+                    }
+
+                    readCts.CancelAfter(TimeSpan.FromSeconds(45));
+                });
+
+                try
+                {
+                    while (true)
+                    {
+                        string? line = await reader.ReadLineAsync(readCts.Token).ConfigureAwait(false);
+                        if (line is null) break;
+
+                        WorkerMessage? msg;
+                        try { msg = JsonSerializer.Deserialize<WorkerMessage>(line, JsonOpts); }
+                        catch { continue; }
+                        if (msg is null) continue;
+
+                        switch (msg.Kind)
+                        {
+                            case "log":
+                                var lvl = Enum.TryParse<LogLevel>(msg.Level, true, out var parsedLvl) ? parsedLvl : LogLevel.Info;
+                                localLogger.AppendRaw(new InstallerLogEntry(
+                                    msg.Timestamp ?? DateTimeOffset.UtcNow,
+                                    lvl,
+                                    msg.Message ?? ""));
+                                break;
+                            case "progress":
+                                progress?.Report(new InstallerProgress(
+                                    msg.Stage ?? "",
+                                    msg.Message ?? "",
+                                    msg.Percent ?? -1));
+                                break;
+                            case "result":
+                                finalResult = msg.Result;
+                                break;
+                        }
+
+                        if (finalResult is not null)
+                            break;
+                    }
+                }
+                catch (IOException ex)
+                {
+                    if (finalResult is null)
+                        localLogger.Warn($"Elevated worker pipe closed before final message: {ex.Message}");
+                }
+                catch (OperationCanceledException)
+                {
+                    localLogger.Warn("Elevated worker did not finish rollback within 45s; terminating process.");
                     try
                     {
                         if (!workerProc.HasExited)
                             workerProc.Kill(true);
                     }
                     catch { }
-                });
-
-                while (!ct.IsCancellationRequested)
-                {
-                    string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-                    if (line is null) break;
-
-                    WorkerMessage? msg;
-                    try { msg = JsonSerializer.Deserialize<WorkerMessage>(line, JsonOpts); }
-                    catch { continue; }
-                    if (msg is null) continue;
-
-                    switch (msg.Kind)
-                    {
-                        case "log":
-                            var lvl = Enum.TryParse<LogLevel>(msg.Level, true, out var parsedLvl) ? parsedLvl : LogLevel.Info;
-                            localLogger.AppendRaw(new InstallerLogEntry(
-                                msg.Timestamp ?? DateTimeOffset.UtcNow,
-                                lvl,
-                                msg.Message ?? ""));
-                            break;
-                        case "progress":
-                            progress?.Report(new InstallerProgress(
-                                msg.Stage ?? "",
-                                msg.Message ?? "",
-                                msg.Percent ?? -1));
-                            break;
-                        case "result":
-                            finalResult = msg.Result;
-                            break;
-                    }
                 }
 
                 await workerProc.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
                 if (finalResult is not null)
                     return finalResult;
+
+                if (ct.IsCancellationRequested)
+                {
+                    return new InstallerResult
+                    {
+                        Success = false,
+                        ErrorCode = InstallerErrorCode.OperationCancelled,
+                        Title = "Operation cancelled",
+                        Message = "The operation was cancelled and changes were reverted.",
+                        IsRecoverable = true
+                    };
+                }
 
                 return new InstallerResult
                 {
@@ -195,19 +244,59 @@ internal static class ElevatedWorker
         var logger = new InstallerLogger();
         try
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, PipeOptions.Asynchronous);
+            var utf8NoBom = new UTF8Encoding(false);
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(10000).ConfigureAwait(false);
-            using var writer = new StreamWriter(pipe, Encoding.UTF8) { AutoFlush = true };
+            using var writer = new StreamWriter(pipe, utf8NoBom, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(pipe, utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            using var workerCts = new CancellationTokenSource();
             var writeLock = new object();
+            bool completed = false;
 
             void Send(WorkerMessage m)
             {
                 string json = JsonSerializer.Serialize(m, JsonOpts);
                 lock (writeLock)
                 {
+                    if (Volatile.Read(ref completed) && m.Kind != "result")
+                        return;
                     try { writer.WriteLine(json); } catch { }
                 }
             }
+
+            // Watch incoming pipe for cooperative cancel (or unexpected parent exit).
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!Volatile.Read(ref completed))
+                    {
+                        string? line = await reader.ReadLineAsync().ConfigureAwait(false);
+                        if (line is null)
+                        {
+                            if (!Volatile.Read(ref completed))
+                                workerCts.Cancel();
+                            break;
+                        }
+                        try
+                        {
+                            var msg = JsonSerializer.Deserialize<WorkerMessage>(line, JsonOpts);
+                            if (string.Equals(msg?.Kind, "cancel", StringComparison.OrdinalIgnoreCase))
+                            {
+                                logger.Warn("Cancellation signal received from Setup UI.");
+                                workerCts.Cancel();
+                                break;
+                            }
+                        }
+                        catch { /* ignore malformed control line */ }
+                    }
+                }
+                catch
+                {
+                    if (!Volatile.Read(ref completed))
+                        workerCts.Cancel();
+                }
+            });
 
             logger.LogAdded += entry => Send(new WorkerMessage
             {
@@ -239,20 +328,20 @@ internal static class ElevatedWorker
                     CleanUserConfig = req.CleanUserConfig,
                     SetupExecutablePath = req.SetupExecutablePath,
                     User = req.User
-                }, progress).ConfigureAwait(false),
+                }, progress, workerCts.Token).ConfigureAwait(false),
 
                 InstallerOperation.Repair => await orchestrator.RepairAsync(new RepairOptions
                 {
                     TargetDirectory = req.TargetDirectory,
                     SetupExecutablePath = req.SetupExecutablePath,
                     User = req.User
-                }, progress).ConfigureAwait(false),
+                }, progress, workerCts.Token).ConfigureAwait(false),
 
                 InstallerOperation.FactoryReset => await orchestrator.FactoryResetAsync(new FactoryResetOptions
                 {
                     InstallDirectory = req.TargetDirectory,
                     User = req.User
-                }, progress).ConfigureAwait(false),
+                }, progress, workerCts.Token).ConfigureAwait(false),
 
                 InstallerOperation.Uninstall => await orchestrator.UninstallAsync(new UninstallOptions
                 {
@@ -260,12 +349,22 @@ internal static class ElevatedWorker
                     RemoveUserConfiguration = req.RemoveUserConfiguration,
                     DeferSelfDeletion = req.DeferSelfDeletion,
                     User = req.User
-                }, progress).ConfigureAwait(false),
+                }, progress, workerCts.Token).ConfigureAwait(false),
 
                 _ => throw new InvalidOperationException($"Unsupported worker operation: {req.Operation}")
             };
 
+            Volatile.Write(ref completed, true);
             Send(new WorkerMessage { Kind = "result", Result = result });
+            try
+            {
+                lock (writeLock)
+                {
+                    writer.Flush();
+                }
+                pipe.WaitForPipeDrain();
+            }
+            catch { /* parent may have already read result and closed pipe */ }
             return result.Success ? 0 : 1;
         }
         catch (Exception ex)

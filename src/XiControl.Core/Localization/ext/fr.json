@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Clavier d’accessibilité",
   "ext.winsettings.keys.a11y.desc": "Paramètres Windows · Touches rémanentes, filtres et raccourci Impr. écran",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Paramètres Windows · Rechercher des mises à jour système, pilotes et firmware"
+  "ext.winsettings.update.desc": "Paramètres Windows · Rechercher des mises à jour système, pilotes et firmware",
+  "ext.osd.cards": "Cartes d’état centrées",
+  "ext.osd.cards.desc": "Afficher les touches de verrouillage, le micro et les raccourcis matériels sous forme de cartes centrées.",
+  "ext.osd.morepos": "Les 9 positions",
+  "ext.osd.monitor": "Écran cible",
+  "ext.osd.monitor.active": "Écran actif",
+  "ext.osd.monitor.primary": "Écran principal",
+  "ext.osd.scrolllock": "Arrêt défil.",
+  "ext.osd.extlocks": "Surveiller les claviers externes",
+  "ext.osd.extmic": "Surveiller la coupure micro système",
+  "ext.osd.categories": "Catégories OSD",
+  "ext.osd.cat.levels": "Luminosité, volume et rétroéclairage",
+  "ext.osd.cat.toggles": "Bascules matérielles",
+  "ext.osd.cat.modes": "Modes de performance",
+  "ext.osd.cat.power": "Alimentation et charge",
+  "ext.osd.cat.alerts": "Avertissements et alertes",
+  "ext.osd.backlight.eco": "Mode Éco activé"
 }

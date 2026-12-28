@@ -31,6 +31,9 @@ public sealed class DiagnosticLogBuffer
 
     public static DiagnosticLogBuffer Shared { get; } = new();
 
+    /// <summary>When enabled (backed by <c>ForkConfig.DebugModeEnabled</c>), verbose IPC/command/log traces are captured.</summary>
+    public bool VerboseEnabled { get; set; }
+
     public event Action<DiagnosticLogEntry>? EntryAdded;
 
     public DiagnosticLogBuffer(int capacity = DefaultCapacity)

@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "एक्सेसिबिलिटी कीबोर्ड",
   "ext.winsettings.keys.a11y.desc": "Windows सेटिंग्स · स्टिकी कीज़, फ़िल्टर कीज़ और Print Screen शॉर्टकट",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows सेटिंग्स · OS, ड्राइवर और फ़र्मवेयर अपडेट जाँचें"
+  "ext.winsettings.update.desc": "Windows सेटिंग्स · OS, ड्राइवर और फ़र्मवेयर अपडेट जाँचें",
+  "ext.osd.cards": "केंद्रित स्थिति कार्ड",
+  "ext.osd.cards.desc": "लॉक कुंजियों, माइक और हार्डवेयर टॉगल को स्पष्ट केंद्रित कार्ड के रूप में दिखाएँ।",
+  "ext.osd.morepos": "सभी 9 स्थान",
+  "ext.osd.monitor": "लक्षित डिस्प्ले",
+  "ext.osd.monitor.active": "सक्रिय डिस्प्ले",
+  "ext.osd.monitor.primary": "प्राथमिक डिस्प्ले",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "बाहरी कीबोर्ड की निगरानी करें",
+  "ext.osd.extmic": "सिस्टम माइक म्यूट की निगरानी करें",
+  "ext.osd.categories": "OSD श्रेणियाँ",
+  "ext.osd.cat.levels": "ब्राइटनेस, वॉल्यूम और बैकलाइट",
+  "ext.osd.cat.toggles": "हार्डवेयर टॉगल",
+  "ext.osd.cat.modes": "परफ़ॉर्मेंस मोड",
+  "ext.osd.cat.power": "पावर और चार्जिंग",
+  "ext.osd.cat.alerts": "चेतावनियाँ और अलर्ट",
+  "ext.osd.backlight.eco": "इको मोड चालू"
 }

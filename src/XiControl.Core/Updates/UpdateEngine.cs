@@ -467,7 +467,7 @@ public static class UpdateEngine
     private static HttpClient CreateHttpClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-        string ver = typeof(UpdateEngine).Assembly.GetName().Version?.ToString(3) ?? "0.11.0";
+        string ver = typeof(UpdateEngine).Assembly.GetName().Version?.ToString(3) ?? "0.11.1";
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MiManager", ver));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return http;

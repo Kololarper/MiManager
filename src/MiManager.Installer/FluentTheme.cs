@@ -24,18 +24,26 @@ internal static class FluentTheme
         if (dark)
         {
             res["WindowFallbackBackgroundBrush"] = Brush(0x20, 0x20, 0x20);
+            res["CardWindowBackgroundBrush"] = Brush(0x20, 0x20, 0x20);
+            res["CardWindowBorderBrush"] = Brush(0xFF, 0xFF, 0xFF, 0x22);
+            res["CardShadowOpacity"] = 0.42;
             res["CardBackgroundBrush"] = Brush(0x2B, 0x2B, 0x2B, 0xD8);
             res["CardBorderBrush"] = Brush(0xFF, 0xFF, 0xFF, 0x18);
             res["SubtleSurfaceBrush"] = Brush(0x34, 0x34, 0x34, 0xCC);
             res["SubtleSurfaceHoverBrush"] = Brush(0x40, 0x40, 0x40, 0xE6);
             res["SubtleSurfacePressedBrush"] = Brush(0x2A, 0x2A, 0x2A, 0xE6);
+            res["CaptionIconHoverBgBrush"] = Brush(0xFF, 0xFF, 0xFF, 0x14);
+            res["CaptionIconPressedBgBrush"] = Brush(0xFF, 0xFF, 0xFF, 0x0C);
+            res["CaptionCloseHoverBgBrush"] = Brush(0xC4, 0x2B, 0x1C);
             res["TextPrimaryBrush"] = Brush(0xFF, 0xFF, 0xFF);
-            res["TextSecondaryBrush"] = Brush(0xC5, 0xC5, 0xC5);
+            res["TextSecondaryBrush"] = Brush(0xC2, 0xC2, 0xC2);
+            res["SubtleLinkMutedBrush"] = Brush(0x9E, 0x9E, 0x9E);
             res["TextDisabledBrush"] = Brush(0x78, 0x78, 0x78);
             res["ControlDisabledBackgroundBrush"] = Brush(0x2C, 0x2C, 0x2C, 0x90);
             res["ControlDisabledBorderBrush"] = Brush(0xFF, 0xFF, 0xFF, 0x10);
             res["DangerTextBrush"] = Brush(0xFF, 0x99, 0xA4);
             res["DangerBorderBrush"] = Brush(0xFF, 0x99, 0xA4, 0x45);
+            res["WarningTextBrush"] = Brush(0xFC, 0xC4, 0x49);
             res["BadgeNeutralBgBrush"] = Brush(0x3A, 0x3A, 0x3A);
             res["BadgeSuccessBgBrush"] = Brush(0x1E, 0x46, 0x20);
             res["BadgeSuccessFgBrush"] = Brush(0x8E, 0xE6, 0x96);
@@ -51,18 +59,26 @@ internal static class FluentTheme
         else
         {
             res["WindowFallbackBackgroundBrush"] = Brush(0xF3, 0xF3, 0xF3);
+            res["CardWindowBackgroundBrush"] = Brush(0xF9, 0xF9, 0xF9);
+            res["CardWindowBorderBrush"] = Brush(0x00, 0x00, 0x00, 0x1A);
+            res["CardShadowOpacity"] = 0.22;
             res["CardBackgroundBrush"] = Brush(0xFF, 0xFF, 0xFF, 0xCC);
             res["CardBorderBrush"] = Brush(0x00, 0x00, 0x00, 0x14);
             res["SubtleSurfaceBrush"] = Brush(0xFF, 0xFF, 0xFF, 0xE8);
             res["SubtleSurfaceHoverBrush"] = Brush(0xF5, 0xF5, 0xF5, 0xFF);
             res["SubtleSurfacePressedBrush"] = Brush(0xE8, 0xE8, 0xE8, 0xFF);
+            res["CaptionIconHoverBgBrush"] = Brush(0x00, 0x00, 0x00, 0x0D);
+            res["CaptionIconPressedBgBrush"] = Brush(0x00, 0x00, 0x00, 0x18);
+            res["CaptionCloseHoverBgBrush"] = Brush(0xC4, 0x2B, 0x1C);
             res["TextPrimaryBrush"] = Brush(0x1B, 0x1B, 0x1B);
             res["TextSecondaryBrush"] = Brush(0x5E, 0x5E, 0x5E);
+            res["SubtleLinkMutedBrush"] = Brush(0x6E, 0x6E, 0x6E);
             res["TextDisabledBrush"] = Brush(0x9E, 0x9E, 0x9E);
             res["ControlDisabledBackgroundBrush"] = Brush(0xE6, 0xE6, 0xE6, 0x90);
             res["ControlDisabledBorderBrush"] = Brush(0x00, 0x00, 0x00, 0x10);
             res["DangerTextBrush"] = Brush(0xC4, 0x2B, 0x1C);
             res["DangerBorderBrush"] = Brush(0xC4, 0x2B, 0x1C, 0x40);
+            res["WarningTextBrush"] = Brush(0x9D, 0x5D, 0x00);
             res["BadgeNeutralBgBrush"] = Brush(0xE5, 0xE5, 0xE5);
             res["BadgeSuccessBgBrush"] = Brush(0xDF, 0xF6, 0xDD);
             res["BadgeSuccessFgBrush"] = Brush(0x0F, 0x7B, 0x0F);

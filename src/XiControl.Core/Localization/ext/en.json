@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Accessibility keyboard",
   "ext.winsettings.keys.a11y.desc": "Windows Settings · Sticky keys, filter keys, and Print Screen shortcut",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows Settings · Check for OS, driver, and firmware updates"
+  "ext.winsettings.update.desc": "Windows Settings · Check for OS, driver, and firmware updates",
+  "ext.osd.cards": "Centered status cards",
+  "ext.osd.cards.desc": "Show lock keys, mic, and hardware toggles as prominent centered cards.",
+  "ext.osd.morepos": "All 9 positions",
+  "ext.osd.monitor": "Target display",
+  "ext.osd.monitor.active": "Active display",
+  "ext.osd.monitor.primary": "Primary display",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Watch external keyboards",
+  "ext.osd.extmic": "Watch system mic mute",
+  "ext.osd.categories": "OSD categories",
+  "ext.osd.cat.levels": "Brightness, volume & backlight",
+  "ext.osd.cat.toggles": "Hardware toggles",
+  "ext.osd.cat.modes": "Performance modes",
+  "ext.osd.cat.power": "Power & charging",
+  "ext.osd.cat.alerts": "Warnings & alerts",
+  "ext.osd.backlight.eco": "Eco mode on"
 }

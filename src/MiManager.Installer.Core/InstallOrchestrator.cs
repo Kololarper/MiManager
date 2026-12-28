@@ -32,6 +32,7 @@ public sealed class InstallOrchestrator
     private readonly IRegistryManager _registry;
     private readonly IComponentRegistrar _components;
     private readonly IRecoveryJournalRestorer _recoveryRestorer;
+    private readonly string _defaultInstallDirectory;
     private readonly IInstallerLogger _log;
     private readonly DependencyManager _deps;
 
@@ -45,7 +46,8 @@ public sealed class InstallOrchestrator
         IRegistryManager registry,
         IComponentRegistrar components,
         IInstallerLogger log,
-        IRecoveryJournalRestorer? recoveryRestorer = null)
+        IRecoveryJournalRestorer? recoveryRestorer = null,
+        string? defaultInstallDirectory = null)
     {
         _payload = payload;
         _env = env;
@@ -57,6 +59,9 @@ public sealed class InstallOrchestrator
         _components = components;
         _log = log;
         _recoveryRestorer = recoveryRestorer ?? new RecoveryJournalRestorer(new WindowsSystemRecoveryOperations(log), log);
+        _defaultInstallDirectory = string.IsNullOrWhiteSpace(defaultInstallDirectory)
+            ? PathValidator.DefaultInstallDirectory
+            : defaultInstallDirectory;
         _deps = new DependencyManager(_depDetector, _depRunner, _payload, _log);
     }
 
@@ -87,9 +92,9 @@ public sealed class InstallOrchestrator
         {
             candidateDir = reg.InstallLocation;
         }
-        else if (HasAnyInstallFootprint(PathValidator.DefaultInstallDirectory))
+        else if (HasAnyInstallFootprint(_defaultInstallDirectory))
         {
-            candidateDir = PathValidator.DefaultInstallDirectory;
+            candidateDir = _defaultInstallDirectory;
         }
         else if (!string.IsNullOrWhiteSpace(user.LocalAppDataDir) &&
                  HasAnyInstallFootprint(PathValidator.DefaultPerUserInstallDirectory(user)))
@@ -239,10 +244,19 @@ public sealed class InstallOrchestrator
         bool isFreshInstall = false;
         var warnings = new List<string>();
         string? targetDir = null;
+        string? oldInstallDirToRemove = null;
+        InstallState? oldInstallState = null;
         var newlyCreatedDirs = new List<string>();
         var partialExtractedFiles = new List<string>();
         IReadOnlyList<string>? extractedFiles = partialExtractedFiles;
         var preExistingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var configBackups = new List<(string OriginalDir, string BackupDir)>();
+        string? rollbackBackupRoot = null;
+        HashSet<string>? backedUpRelPaths = null;
+        bool copiedSelfToTarget = false;
+        bool touchedRegistration = false;
+        bool wroteState = false;
+        PayloadManifest? manifest = null;
 
         try
         {
@@ -251,7 +265,7 @@ public sealed class InstallOrchestrator
             targetDir = _env.NormalizeAndValidateInstallPath(options.TargetDirectory);
             _log.Info($"Starting Install to '{targetDir}'.");
 
-            var manifest = _payload.LoadManifest();
+            manifest = _payload.LoadManifest();
             var existing = DetectInstallation(targetDir, options.User);
             isFreshInstall = existing.Status == InstallStatus.NotInstalled;
 
@@ -277,10 +291,9 @@ public sealed class InstallOrchestrator
                 {
                     if (options.AlreadyInstalledMode == AlreadyInstalledMode.MigrateToTarget)
                     {
-                        _log.Info($"Migrating existing installation from '{existing.InstallDirectory}' to '{targetDir}' (user configuration will be preserved).");
-                        await _procs.StopRunningAppProcessesAsync(ShutdownReason.Update, options.User, ct).ConfigureAwait(false);
-                        RemoveTrackedFilesFromDirectory(existing.InstallDirectory, existing.State, manifest, keepSetupSelf: false);
-                        _registry.RemoveUninstallEntries(options.User);
+                        _log.Info($"Will migrate existing installation from '{existing.InstallDirectory}' to '{targetDir}' after extraction completes (user configuration will be preserved).");
+                        oldInstallDirToRemove = existing.InstallDirectory;
+                        oldInstallState = existing.State;
                     }
                     else
                     {
@@ -298,7 +311,6 @@ public sealed class InstallOrchestrator
             long requiredBytes = manifest.PayloadUncompressedBytes + 16L * 1024 * 1024;
             if (!isFreshInstall && Directory.Exists(targetDir))
             {
-                // Existing files will largely be overwritten; require half or full safety margin cleanly
                 _env.EnsureDiskSpace(targetDir, manifest.PayloadUncompressedBytes);
             }
             else
@@ -323,6 +335,20 @@ public sealed class InstallOrchestrator
             // Stop running instances
             progress?.Report(new InstallerProgress("Stopping running instances...", "Checking for running Mi Manager processes...", 35));
             await _procs.StopRunningAppProcessesAsync(ShutdownReason.Update, options.User, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
+            // Track directory creation and existing files for clean rollback if install aborts or cancels.
+            RecordDirectoryBaseline(targetDir, newlyCreatedDirs, preExistingFiles);
+
+            // For in-place updates / repairs (same directory), snapshot existing files so cancellation reverts cleanly.
+            if (!isFreshInstall && oldInstallDirToRemove is null && Directory.Exists(targetDir))
+            {
+                rollbackBackupRoot = CreateRollbackTempDir();
+                backedUpRelPaths = SnapshotFilesForRollback(
+                    targetDir,
+                    rollbackBackupRoot,
+                    GetRollbackCandidateFiles(targetDir, existing.State, manifest));
+            }
 
             // If user accepted clean install due to incompatible/corrupt/old config, back up and clear user config files
             // while keeping system-recovery.json and energy-saver-recovery.json protected.
@@ -332,36 +358,44 @@ public sealed class InstallOrchestrator
                 var (appBackup, appRemoved) = ConfigCompatibilityInspector.BackupAndResetConfigs(
                     options.User.MiManagerDataDir, existing.Version, _log);
                 if (appRemoved > 0 && appBackup is not null)
+                {
+                    configBackups.Add((options.User.MiManagerDataDir, appBackup));
                     warnings.Add($"Previous settings were incompatible and backed up to '{appBackup}'. Fresh defaults will be created on next launch.");
+                }
 
                 if (IsPortableConfigPresent(targetDir))
                 {
                     var (portBackup, portRemoved) = ConfigCompatibilityInspector.BackupAndResetConfigs(
                         targetDir, existing.Version, _log);
                     if (portRemoved > 0 && portBackup is not null)
+                    {
+                        configBackups.Add((targetDir, portBackup));
                         warnings.Add($"Previous portable settings were backed up to '{portBackup}'.");
+                    }
                 }
             }
-
-            // Track directory creation and existing files for clean rollback if fresh install aborts
-            RecordDirectoryBaseline(targetDir, newlyCreatedDirs, preExistingFiles);
 
             // Extract payload
             progress?.Report(new InstallerProgress("Installing Mi Manager...", $"Extracting Mi Manager {manifest.AppVersion}...", 40));
             extractedFiles = await _payload.ExtractAppPayloadAsync(manifest, targetDir, progress, ct, partialExtractedFiles).ConfigureAwait(false);
             _log.Info($"Extracted {extractedFiles.Count} files to '{targetDir}'.");
 
+            ct.ThrowIfCancellationRequested();
+
             // Copy setup executable into install dir for offline Repair/Uninstall from Apps & Features
             string localSetupPath = Path.Combine(targetDir, SetupCopyFileName);
-            CopySelfToInstallDir(options.SetupExecutablePath, localSetupPath);
+            copiedSelfToTarget = CopySelfToInstallDir(options.SetupExecutablePath, localSetupPath);
 
             var tracked = new List<string>(extractedFiles);
             if (File.Exists(localSetupPath) && !tracked.Contains(SetupCopyFileName, StringComparer.OrdinalIgnoreCase))
                 tracked.Add(SetupCopyFileName);
 
+            ct.ThrowIfCancellationRequested();
+
             // In-place upgrade: clean up obsolete tracked files from previous version (e.g., legacy MiManager.Hardware.exe)
             if (existing is not null
-                && string.Equals(existing.InstallDirectory, targetDir, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(existing.InstallDirectory)
+                && string.Equals(NormalizeSafe(existing.InstallDirectory), NormalizeSafe(targetDir), StringComparison.OrdinalIgnoreCase)
                 && existing.State?.TrackedFiles is { Count: > 0 } prevTracked)
             {
                 var currentSet = new HashSet<string>(tracked, StringComparer.OrdinalIgnoreCase);
@@ -399,9 +433,11 @@ public sealed class InstallOrchestrator
                 TrackedFiles = tracked
             };
             WriteState(targetDir, state);
+            wroteState = true;
 
-            // Shortcuts & registrations
+            // Shortcuts & registrations (commit phase — no cancellation checks from here on)
             progress?.Report(new InstallerProgress("Creating shortcuts...", "Registering shortcuts and Windows Apps & Features entry...", 90));
+            touchedRegistration = true;
             _components.RegisterComponents(targetDir, manifest, options.User);
             _shortcuts.CreateOrUpdateAppShortcuts(targetDir, manifest, options.User);
             _registry.WriteUninstallEntry(
@@ -411,6 +447,21 @@ public sealed class InstallOrchestrator
                 localSetupPath,
                 manifest.PayloadUncompressedBytes,
                 options.User);
+
+            // Migration cleanup runs ONLY after the new copy is fully extracted and registered.
+            if (!string.IsNullOrWhiteSpace(oldInstallDirToRemove))
+            {
+                try
+                {
+                    RemoveTrackedFilesFromDirectory(oldInstallDirToRemove, oldInstallState, manifest, keepSetupSelf: false);
+                }
+                catch (Exception ex)
+                {
+                    string warn = $"Could not remove all files from the previous location '{oldInstallDirToRemove}': {ex.Message}";
+                    _log.Warn(warn);
+                    warnings.Add(warn);
+                }
+            }
 
             progress?.Report(new InstallerProgress("Finishing installation...", "Mi Manager installation complete.", 100));
 
@@ -430,16 +481,50 @@ public sealed class InstallOrchestrator
         {
             _log.Error("Installation did not complete.", ex);
 
-            if (isFreshInstall && targetDir is not null)
+            if (targetDir is not null)
             {
-                CleanupPartialFreshInstall(targetDir, extractedFiles, preExistingFiles, newlyCreatedDirs);
-            }
-            else if (!isFreshInstall)
-            {
-                _log.Info("User configuration in AppData was preserved despite failed update.");
+                progress?.Report(new InstallerProgress("Reverting changes...", "Restoring previous state...", -1));
+
+                bool treatAsNewTarget = isFreshInstall || oldInstallDirToRemove is not null;
+                if (treatAsNewTarget)
+                {
+                    if (copiedSelfToTarget)
+                    {
+                        var extra = new List<string>(extractedFiles ?? Array.Empty<string>());
+                        if (!extra.Contains(SetupCopyFileName, StringComparer.OrdinalIgnoreCase))
+                            extra.Add(SetupCopyFileName);
+                        extractedFiles = extra;
+                    }
+
+                    CleanupPartialFreshInstall(targetDir, extractedFiles, preExistingFiles, newlyCreatedDirs);
+
+                    if (touchedRegistration && isFreshInstall)
+                    {
+                        TryRollbackFreshRegistrations(manifest, options.User);
+                    }
+                }
+                else
+                {
+                    RestoreRollbackSnapshot(
+                        targetDir,
+                        rollbackBackupRoot,
+                        backedUpRelPaths,
+                        extractedFiles,
+                        partialExtractedFiles,
+                        copiedSelfToTarget,
+                        wroteState,
+                        preExistingFiles);
+                    _log.Info("Previous installation files and user configuration were preserved after rollback.");
+                }
+
+                RestoreConfigBackups(configBackups);
             }
 
             return InstallerResult.FromException(ex);
+        }
+        finally
+        {
+            CleanupTempDir(rollbackBackupRoot);
         }
     }
 
@@ -448,13 +533,22 @@ public sealed class InstallOrchestrator
         IProgress<InstallerProgress>? progress = null,
         CancellationToken ct = default)
     {
+        string? targetDir = null;
+        string? rollbackBackupRoot = null;
+        HashSet<string>? backedUpRelPaths = null;
+        var preExistingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var partialExtractedFiles = new List<string>();
+        IReadOnlyList<string>? extracted = partialExtractedFiles;
+        bool copiedSelfToTarget = false;
+        bool wroteState = false;
+
         try
         {
             ct.ThrowIfCancellationRequested();
             progress?.Report(new InstallerProgress("Checking installation...", "Locating existing Mi Manager installation...", 5));
 
             var detected = DetectInstallation(options.TargetDirectory, options.User);
-            string? targetDir = !string.IsNullOrWhiteSpace(options.TargetDirectory)
+            targetDir = !string.IsNullOrWhiteSpace(options.TargetDirectory)
                 ? _env.NormalizeAndValidateInstallPath(options.TargetDirectory)
                 : detected.InstallDirectory;
 
@@ -488,16 +582,27 @@ public sealed class InstallOrchestrator
 
             progress?.Report(new InstallerProgress("Stopping running instances...", "Stopping Mi Manager before restoring files...", 35));
             await _procs.StopRunningAppProcessesAsync(ShutdownReason.Repair, options.User, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
+            RecordDirectoryBaseline(targetDir, [], preExistingFiles);
+            rollbackBackupRoot = CreateRollbackTempDir();
+            backedUpRelPaths = SnapshotFilesForRollback(
+                targetDir,
+                rollbackBackupRoot,
+                GetRollbackCandidateFiles(targetDir, detected.State, manifest));
 
             progress?.Report(new InstallerProgress("Installing Mi Manager...", "Restoring Mi Manager application files...", 45));
-            var extracted = await _payload.ExtractAppPayloadAsync(manifest, targetDir, progress, ct).ConfigureAwait(false);
+            extracted = await _payload.ExtractAppPayloadAsync(manifest, targetDir, progress, ct, partialExtractedFiles).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             string localSetupPath = Path.Combine(targetDir, SetupCopyFileName);
-            CopySelfToInstallDir(options.SetupExecutablePath, localSetupPath);
+            copiedSelfToTarget = CopySelfToInstallDir(options.SetupExecutablePath, localSetupPath);
 
             var tracked = new List<string>(extracted);
             if (File.Exists(localSetupPath) && !tracked.Contains(SetupCopyFileName, StringComparer.OrdinalIgnoreCase))
                 tracked.Add(SetupCopyFileName);
+
+            ct.ThrowIfCancellationRequested();
 
             InstallScope scope = detected.Scope;
             var state = new InstallState
@@ -512,6 +617,7 @@ public sealed class InstallOrchestrator
                 TrackedFiles = tracked
             };
             WriteState(targetDir, state);
+            wroteState = true;
 
             progress?.Report(new InstallerProgress("Creating shortcuts...", "Repairing shortcuts and registrations...", 90));
             _components.RegisterComponents(targetDir, manifest, options.User);
@@ -533,7 +639,24 @@ public sealed class InstallOrchestrator
         catch (Exception ex)
         {
             _log.Error("Repair failed. Existing user configuration was preserved.", ex);
+            if (targetDir is not null && rollbackBackupRoot is not null)
+            {
+                progress?.Report(new InstallerProgress("Reverting changes...", "Restoring previous files...", -1));
+                RestoreRollbackSnapshot(
+                    targetDir,
+                    rollbackBackupRoot,
+                    backedUpRelPaths,
+                    extracted,
+                    partialExtractedFiles,
+                    copiedSelfToTarget,
+                    wroteState,
+                    preExistingFiles);
+            }
             return InstallerResult.FromException(ex);
+        }
+        finally
+        {
+            CleanupTempDir(rollbackBackupRoot);
         }
     }
 
@@ -567,6 +690,7 @@ public sealed class InstallOrchestrator
             // Stop all running Mi Manager processes first so nothing writes config back out during reset
             progress?.Report(new InstallerProgress("Stopping running instances...", "Ensuring Mi Manager is closed before resetting settings...", 35));
             await _procs.StopRunningAppProcessesAsync(ShutdownReason.FactoryReset, options.User, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             // Restore any persisted OS/hardware mutations recorded in system-recovery.json
             progress?.Report(new InstallerProgress("Restoring system settings...", "Restoring Windows power and hardware settings...", 55));
@@ -638,6 +762,7 @@ public sealed class InstallOrchestrator
             // 1. Stop running processes gracefully before removing files
             progress?.Report(new InstallerProgress("Stopping running instances...", "Closing running Mi Manager processes...", 25));
             await _procs.StopRunningAppProcessesAsync(ShutdownReason.Uninstall, options.User, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
 
             // 2. Restore any persisted OS/hardware mutations independently of MMHP shutdown
             progress?.Report(new InstallerProgress("Restoring system settings...", "Restoring Windows power and hardware settings...", 35));
@@ -880,19 +1005,214 @@ public sealed class InstallOrchestrator
         }
     }
 
-    private void CopySelfToInstallDir(string? setupSourcePath, string destinationPath)
+    private HashSet<string> GetRollbackCandidateFiles(string targetDir, InstallState? state, PayloadManifest manifest)
     {
-        if (string.IsNullOrWhiteSpace(setupSourcePath) || !File.Exists(setupSourcePath)) return;
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            StateFileName,
+            SetupCopyFileName
+        };
+
+        if (state?.TrackedFiles is { Count: > 0 })
+        {
+            foreach (string f in state.TrackedFiles)
+                candidates.Add(f);
+        }
+
+        try
+        {
+            foreach (string entry in _payload.ListAppPayloadEntries(manifest))
+                candidates.Add(entry);
+        }
+        catch { /* best effort */ }
+
+        return candidates;
+    }
+
+    private static string CreateRollbackTempDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"MiManager-Rollback-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private HashSet<string> SnapshotFilesForRollback(
+        string targetDir,
+        string backupRoot,
+        IEnumerable<string> relativePaths)
+    {
+        var backedUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string normalizedRoot = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string rootWithSep = normalizedRoot + Path.DirectorySeparatorChar;
+
+        foreach (string rawRel in relativePaths)
+        {
+            string rel = rawRel.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(rel)) continue;
+
+            string src = Path.GetFullPath(Path.Combine(normalizedRoot, rel));
+            if (!src.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!File.Exists(src)) continue;
+
+            string dst = Path.Combine(backupRoot, rel);
+            try
+            {
+                string? parent = Path.GetDirectoryName(dst);
+                if (!string.IsNullOrEmpty(parent))
+                    Directory.CreateDirectory(parent);
+                File.Copy(src, dst, overwrite: true);
+                backedUp.Add(rel);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not snapshot '{rel}' for rollback: {ex.Message}");
+            }
+        }
+
+        if (backedUp.Count > 0)
+            _log.Info($"Snapshotted {backedUp.Count} existing file(s) for rollback safety.");
+        return backedUp;
+    }
+
+    private void RestoreRollbackSnapshot(
+        string targetDir,
+        string? backupRoot,
+        HashSet<string>? backedUpRelPaths,
+        IReadOnlyList<string>? extractedFiles,
+        List<string> partialExtractedFiles,
+        bool copiedSelfToTarget,
+        bool wroteState,
+        HashSet<string> preExistingFiles)
+    {
+        string normalizedRoot = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string rootWithSep = normalizedRoot + Path.DirectorySeparatorChar;
+
+        var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (extractedFiles is not null)
+        {
+            foreach (string f in extractedFiles)
+                touched.Add(f.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar));
+        }
+        foreach (string f in partialExtractedFiles)
+            touched.Add(f.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar));
+        if (copiedSelfToTarget)
+            touched.Add(SetupCopyFileName);
+        if (wroteState)
+            touched.Add(StateFileName);
+
+        int removedNew = 0;
+        foreach (string rel in touched)
+        {
+            if (backedUpRelPaths is not null && backedUpRelPaths.Contains(rel))
+                continue;
+            string full = Path.GetFullPath(Path.Combine(normalizedRoot, rel));
+            if (!full.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase)) continue;
+            if (preExistingFiles.Contains(full)) continue;
+            if (File.Exists(full))
+            {
+                try { File.Delete(full); removedNew++; } catch { /* best effort */ }
+            }
+        }
+
+        int restored = 0;
+        if (!string.IsNullOrWhiteSpace(backupRoot) && backedUpRelPaths is { Count: > 0 })
+        {
+            foreach (string rel in backedUpRelPaths)
+            {
+                string src = Path.Combine(backupRoot, rel);
+                if (!File.Exists(src)) continue;
+                string dst = Path.GetFullPath(Path.Combine(normalizedRoot, rel));
+                if (!dst.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    string? parent = Path.GetDirectoryName(dst);
+                    if (!string.IsNullOrEmpty(parent))
+                        Directory.CreateDirectory(parent);
+                    File.Copy(src, dst, overwrite: true);
+                    restored++;
+                }
+                catch (Exception ex)
+                {
+                    _log.Warn($"Could not restore '{rel}' during rollback: {ex.Message}");
+                }
+            }
+        }
+
+        if (Directory.Exists(targetDir))
+        {
+            try
+            {
+                foreach (string sub in Directory.GetDirectories(targetDir, "*", SearchOption.AllDirectories)
+                             .OrderByDescending(d => d.Length))
+                {
+                    TryDeleteEmptyDirectory(sub);
+                }
+            }
+            catch { /* best effort */ }
+        }
+
+        _log.Warn($"Rollback complete (restored {restored} file(s), removed {removedNew} new file(s)).");
+    }
+
+    private void RestoreConfigBackups(List<(string OriginalDir, string BackupDir)> configBackups)
+    {
+        foreach (var (originalDir, backupDir) in configBackups)
+        {
+            if (!Directory.Exists(backupDir)) continue;
+            try
+            {
+                Directory.CreateDirectory(originalDir);
+                foreach (string src in Directory.GetFiles(backupDir))
+                {
+                    string dst = Path.Combine(originalDir, Path.GetFileName(src));
+                    File.Copy(src, dst, overwrite: true);
+                }
+                _log.Info($"Restored user configuration backup to '{originalDir}' after rollback.");
+                Directory.Delete(backupDir, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not restore backed-up user configuration from '{backupDir}': {ex.Message}");
+            }
+        }
+    }
+
+    private void TryRollbackFreshRegistrations(PayloadManifest? manifest, UserSessionContext user)
+    {
+        try
+        {
+            _registry.RemoveUninstallEntries(user);
+            _shortcuts.RemoveAppShortcuts(user);
+            var dummyState = manifest is null ? null : new InstallState { Components = manifest.Components };
+            _components.UnregisterAllOwnedComponents(dummyState, user);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"Could not revert all registrations during rollback: {ex.Message}");
+        }
+    }
+
+    private static void CleanupTempDir(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ }
+    }
+
+    private bool CopySelfToInstallDir(string? setupSourcePath, string destinationPath)
+    {
+        if (string.IsNullOrWhiteSpace(setupSourcePath) || !File.Exists(setupSourcePath)) return false;
         try
         {
             if (string.Equals(Path.GetFullPath(setupSourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
-                return;
+                return false;
             File.Copy(setupSourcePath, destinationPath, overwrite: true);
             _log.Info($"Copied uninstaller/repair executable to '{destinationPath}'.");
+            return true;
         }
         catch (Exception ex)
         {
             _log.Warn($"Could not copy setup executable to '{destinationPath}': {ex.Message}");
+            return false;
         }
     }
 

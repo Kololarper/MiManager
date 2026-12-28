@@ -119,7 +119,7 @@ public sealed class PayloadManifest
     public int ManifestVersion { get; set; } = 1;
     public string ProductName { get; set; } = "Mi Manager";
     public string Publisher { get; set; } = "Mi Manager Contributors (based on Oksion/XiControl)";
-    public string AppVersion { get; set; } = "0.11.0";
+    public string AppVersion { get; set; } = "0.11.1";
     public string MinUpgradeFromVersion { get; set; } = "0.4.0";
     public int SupportedConfigSchemaVersion { get; set; } = 1;
     public string PayloadFileName { get; set; } = "payload.zip";

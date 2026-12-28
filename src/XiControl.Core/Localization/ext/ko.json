@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "접근성 키보드",
   "ext.winsettings.keys.a11y.desc": "Windows 설정 · 고정 키, 필터 키 및 Print Screen 바로 가기",
   "ext.winsettings.update.title": "Windows 업데이트",
-  "ext.winsettings.update.desc": "Windows 설정 · OS, 드라이버 및 펌웨어 업데이트 확인"
+  "ext.winsettings.update.desc": "Windows 설정 · OS, 드라이버 및 펌웨어 업데이트 확인",
+  "ext.osd.cards": "가운데 상태 카드",
+  "ext.osd.cards.desc": "잠금 키, 마이크, 하드웨어 전환을 보기 쉬운 가운데 카드로 표시합니다.",
+  "ext.osd.morepos": "전체 9개 위치",
+  "ext.osd.monitor": "표시 디스플레이",
+  "ext.osd.monitor.active": "활성 디스플레이",
+  "ext.osd.monitor.primary": "주 디스플레이",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "외장 키보드 감지",
+  "ext.osd.extmic": "시스템 마이크 음소거 감지",
+  "ext.osd.categories": "OSD 범주",
+  "ext.osd.cat.levels": "밝기, 볼륨 및 백라이트",
+  "ext.osd.cat.toggles": "하드웨어 전환",
+  "ext.osd.cat.modes": "성능 모드",
+  "ext.osd.cat.power": "전원 및 충전",
+  "ext.osd.cat.alerts": "경고 및 알림",
+  "ext.osd.backlight.eco": "절전 모드 켜짐"
 }

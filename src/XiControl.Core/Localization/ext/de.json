@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Barrierefreiheitstastatur",
   "ext.winsettings.keys.a11y.desc": "Windows-Einstellungen · Einrastfunktion, Anschlagverzögerung und Druck-Kürzel",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows-Einstellungen · Nach OS-, Treiber- und Firmware-Updates suchen"
+  "ext.winsettings.update.desc": "Windows-Einstellungen · Nach OS-, Treiber- und Firmware-Updates suchen",
+  "ext.osd.cards": "Zentrierte Statuskarten",
+  "ext.osd.cards.desc": "Sperrtasten, Mikrofon und Hardwareschalter als markante zentrierte Karten anzeigen.",
+  "ext.osd.morepos": "Alle 9 Positionen",
+  "ext.osd.monitor": "Zielbildschirm",
+  "ext.osd.monitor.active": "Aktiver Bildschirm",
+  "ext.osd.monitor.primary": "Hauptbildschirm",
+  "ext.osd.scrolllock": "Rollen",
+  "ext.osd.extlocks": "Externe Tastaturen überwachen",
+  "ext.osd.extmic": "System-Mikrofonstummschaltung überwachen",
+  "ext.osd.categories": "OSD-Kategorien",
+  "ext.osd.cat.levels": "Helligkeit, Lautstärke & Beleuchtung",
+  "ext.osd.cat.toggles": "Hardwareschalter",
+  "ext.osd.cat.modes": "Leistungsmodi",
+  "ext.osd.cat.power": "Energie & Laden",
+  "ext.osd.cat.alerts": "Warnungen & Hinweise",
+  "ext.osd.backlight.eco": "Eco-Modus aktiv"
 }

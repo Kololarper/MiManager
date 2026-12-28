@@ -25,6 +25,7 @@ public static class WindowInterop
     private const long WS_EX_TOPMOST = 0x00000008L;
     private const long WS_EX_APPWINDOW = 0x00040000L;
     private const long WS_EX_LAYERED = 0x00080000L;
+    private const long WS_EX_TRANSPARENT = 0x00000020L;
     private const long WS_EX_NOACTIVATE = 0x08000000L;
     private const uint LWA_ALPHA = 0x00000002u;
 
@@ -35,6 +36,7 @@ public static class WindowInterop
     private const int DWMWCP_ROUND = 2;
 
     private static readonly nint HWND_TOPMOST = -1;
+    private static readonly nint HWND_NOTOPMOST = -2;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOZORDER = 0x0004;
@@ -68,7 +70,7 @@ public static class WindowInterop
     /// Configures a WinUI 3 window as a borderless rounded Windows 11 flyout/OSD, disabling DWM's built-in
     /// fade transition so our VSync <see cref="HwndSlideAnimator"/> controls window motion cleanly.
     /// </summary>
-    public static void MakeBorderlessFlyout(Window window, bool noActivate = false, bool hideDwmBorder = false)
+    public static void MakeBorderlessFlyout(Window window, bool noActivate = false, bool hideDwmBorder = false, bool clickThrough = false)
     {
         nint hwnd = GetHwnd(window);
         var appWin = GetAppWindow(window);
@@ -92,7 +94,10 @@ public static class WindowInterop
         exStyle &= ~WS_EX_APPWINDOW;
         exStyle |= WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         if (noActivate) exStyle |= WS_EX_NOACTIVATE;
+        if (clickThrough) exStyle |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
+        if (clickThrough)
+            _ = SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
 
         int corner = DWMWCP_ROUND;
         _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
@@ -108,6 +113,39 @@ public static class WindowInterop
 
         _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    public static void SetAlwaysOnTop(Window window, bool alwaysOnTop)
+    {
+        nint hwnd = GetHwnd(window);
+        var appWin = GetAppWindow(window);
+        if (appWin.Presenter is OverlappedPresenter p)
+            p.IsAlwaysOnTop = alwaysOnTop;
+
+        long exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (alwaysOnTop) exStyle |= WS_EX_TOPMOST;
+        else exStyle &= ~WS_EX_TOPMOST;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
+
+        _ = SetWindowPos(hwnd, alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+
+    public static void SetClickThrough(Window window, bool clickThrough)
+    {
+        nint hwnd = GetHwnd(window);
+        long exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (clickThrough)
+        {
+            exStyle |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
+            _ = SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        }
+        else
+        {
+            exStyle &= ~WS_EX_TRANSPARENT;
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (nint)exStyle);
+        }
     }
 
     public static void MoveFast(nint hwnd, int x, int y)
@@ -230,6 +268,34 @@ public static class WindowInterop
             new System.Drawing.Rectangle(0, 0, 1920, 1032),
             1.0);
     }
+
+    /// <summary>Returns monitor bounds for the primary display (used when OSD monitor mode is "primary").</summary>
+    public static MonitorBounds GetPrimaryMonitorBounds()
+    {
+        nint hMon = MonitorFromPoint(new POINT { X = 0, Y = 0 }, 1 /* MONITOR_DEFAULTTOPRIMARY */);
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (hMon != 0 && GetMonitorInfoW(hMon, ref mi))
+        {
+            uint dpiX = 96;
+            _ = GetDpiForMonitor(hMon, 0, out dpiX, out _);
+            double scale = dpiX > 0 ? dpiX / 96.0 : 1.0;
+            var mon = new System.Drawing.Rectangle(
+                mi.rcMonitor.Left, mi.rcMonitor.Top,
+                mi.rcMonitor.Right - mi.rcMonitor.Left,
+                mi.rcMonitor.Bottom - mi.rcMonitor.Top);
+            var wa = new System.Drawing.Rectangle(
+                mi.rcWork.Left, mi.rcWork.Top,
+                mi.rcWork.Right - mi.rcWork.Left,
+                mi.rcWork.Bottom - mi.rcWork.Top);
+            return new MonitorBounds(hMon, mon, wa, scale);
+        }
+        return GetActiveMonitorBounds(preferCursorMonitor: false);
+    }
+
+    public static MonitorBounds GetOsdMonitorBounds(string? monitorMode) =>
+        string.Equals(monitorMode, "primary", StringComparison.OrdinalIgnoreCase)
+            ? GetPrimaryMonitorBounds()
+            : GetActiveMonitorBounds(preferCursorMonitor: false);
 
     /// <summary>Computes target (resting) and hidden (off-bottom / behind taskbar) coordinates for the Quick Settings flyout.</summary>
     public static (int X, int RestY, int HiddenY, int WidthPx, int HeightPx, nint MonitorHandle) ComputeQuickFlyoutPlacement(

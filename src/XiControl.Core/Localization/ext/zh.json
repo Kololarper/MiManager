@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "辅助功能键盘",
   "ext.winsettings.keys.a11y.desc": "Windows 设置 · 粘滞键、筛选键与 Print Screen 快捷方式",
   "ext.winsettings.update.title": "Windows 更新",
-  "ext.winsettings.update.desc": "Windows 设置 · 检查系统、驱动程序与固件更新"
+  "ext.winsettings.update.desc": "Windows 设置 · 检查系统、驱动程序与固件更新",
+  "ext.osd.cards": "居中状态卡片",
+  "ext.osd.cards.desc": "以醒目的居中卡片显示锁定键、麦克风和硬件开关。",
+  "ext.osd.morepos": "全部 9 个位置",
+  "ext.osd.monitor": "目标显示器",
+  "ext.osd.monitor.active": "当前活动显示器",
+  "ext.osd.monitor.primary": "主显示器",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "监听外接键盘",
+  "ext.osd.extmic": "监听系统麦克风静音",
+  "ext.osd.categories": "OSD 类别",
+  "ext.osd.cat.levels": "亮度、音量与背光",
+  "ext.osd.cat.toggles": "硬件开关",
+  "ext.osd.cat.modes": "性能模式",
+  "ext.osd.cat.power": "电源与充电",
+  "ext.osd.cat.alerts": "警告与提示",
+  "ext.osd.backlight.eco": "省电模式已开启"
 }

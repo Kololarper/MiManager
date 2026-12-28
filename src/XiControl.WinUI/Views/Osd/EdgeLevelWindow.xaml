@@ -8,63 +8,111 @@
     <Grid Background="Transparent">
         <Border
             x:Name="PillBorder"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
             UseLayoutRounding="True"
             Padding="16,0,16,0"
             Background="Transparent"
             BorderThickness="1"
             CornerRadius="8">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" VerticalAlignment="Center">
-                <FontIcon
-                    x:Name="LevelGlyph"
-                    Width="16"
-                    Glyph="&#xE706;"
-                    FontSize="16"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center" />
 
-                <!-- Modern Windows 11 24H2 Volume/Brightness Track + Fill + Pill Thumb -->
-                <Grid x:Name="TrackHost" Grid.Column="1" Width="108" Height="16" VerticalAlignment="Center">
-                    <Border
-                        x:Name="TrackBg"
-                        Height="4"
-                        CornerRadius="2"
-                        HorizontalAlignment="Stretch"
+            <Grid
+                x:Name="ContentHost"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Stretch"
+                RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1" />
+                </Grid.RenderTransform>
+                <!-- 1. Windows 11 Horizontal Circle-Thumb Slider Pill (238 × 52 DIP, CornerRadius=12) -->
+                <Grid
+                    x:Name="PillLayout"
+                    ColumnDefinitions="Auto,*,Auto"
+                    ColumnSpacing="12"
+                    VerticalAlignment="Center">
+                    <FontIcon
+                        x:Name="LevelGlyph"
+                        Width="16"
+                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                        Glyph="&#xE706;"
+                        FontSize="16"
+                        HorizontalAlignment="Center"
                         VerticalAlignment="Center" />
-                    <Border
-                        x:Name="TrackFill"
-                        Height="4"
-                        Width="6"
-                        CornerRadius="2"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center" />
-                    <Grid
-                        x:Name="TrackThumb"
-                        Width="14"
-                        Height="14"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center">
-                        <Ellipse
-                            x:Name="ThumbCap"
+
+                    <Grid x:Name="TrackHost" Grid.Column="1" Width="136" Height="16" VerticalAlignment="Center">
+                        <Border
+                            x:Name="TrackBg"
+                            Height="4"
+                            CornerRadius="2"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center" />
+                        <Border
+                            x:Name="TrackFill"
+                            Height="4"
+                            Width="6"
+                            CornerRadius="2"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center" />
+                        <Grid
+                            x:Name="TrackThumb"
                             Width="14"
                             Height="14"
-                            StrokeThickness="1" />
-                        <Ellipse
-                            x:Name="ThumbDot"
-                            Width="7"
-                            Height="7"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center">
+                            <Ellipse x:Name="ThumbCap" Width="14" Height="14" StrokeThickness="1" />
+                            <Ellipse x:Name="ThumbDot" Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
                     </Grid>
+
+                    <TextBlock
+                        x:Name="LevelText"
+                        Grid.Column="2"
+                        MinWidth="30"
+                        TextAlignment="Right"
+                        FontFamily="Segoe UI Variable Text, Segoe UI"
+                        Typography.NumeralAlignment="Tabular"
+                        FontSize="12.5"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center" />
                 </Grid>
 
-                <TextBlock
-                    x:Name="LevelText"
-                    Grid.Column="2"
-                    Width="28"
-                    TextAlignment="Right"
-                    FontSize="12.5"
-                    FontWeight="SemiBold"
-                    VerticalAlignment="Center" />
+                <!-- 2. Clean macOS/HyperOS-inspired Center Square (152 × 152 DIP, CornerRadius=18, thick pill bar) -->
+                <StackPanel
+                    x:Name="CenterSquareLayout"
+                    Spacing="14"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <FontIcon
+                        x:Name="SquareGlyph"
+                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                        Glyph="&#xE706;"
+                        FontSize="38"
+                        HorizontalAlignment="Center" />
+
+                    <TextBlock
+                        x:Name="SquareValueText"
+                        FontFamily="Segoe UI Variable Text, Segoe UI"
+                        Typography.NumeralAlignment="Tabular"
+                        FontSize="13.5"
+                        FontWeight="SemiBold"
+                        TextAlignment="Center"
+                        HorizontalAlignment="Center" />
+
+                    <Border
+                        x:Name="SquareBarTrack"
+                        Width="112"
+                        Height="8"
+                        CornerRadius="4"
+                        HorizontalAlignment="Center">
+                        <Border
+                            x:Name="SquareBarFill"
+                            Height="8"
+                            Width="0"
+                            CornerRadius="4"
+                            HorizontalAlignment="Left" />
+                    </Border>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

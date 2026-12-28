@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Klawiatura ułatwień dostępu",
   "ext.winsettings.keys.a11y.desc": "Ustawienia Windows · Klawisze trwałe, filtru i skrót Print Screen",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Ustawienia Windows · Sprawdź aktualizacje systemu, sterowników i oprogramowania układowego"
+  "ext.winsettings.update.desc": "Ustawienia Windows · Sprawdź aktualizacje systemu, sterowników i oprogramowania układowego",
+  "ext.osd.cards": "Wyśrodkowane karty stanu",
+  "ext.osd.cards.desc": "Pokazuj klawisze blokady, mikrofon i przełączniki sprzętowe jako wyraźne karty na środku.",
+  "ext.osd.morepos": "Wszystkie 9 pozycji",
+  "ext.osd.monitor": "Ekran docelowy",
+  "ext.osd.monitor.active": "Aktywny ekran",
+  "ext.osd.monitor.primary": "Główny ekran",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Monitoruj zewnętrzne klawiatury",
+  "ext.osd.extmic": "Monitoruj wyciszenie mikrofonu",
+  "ext.osd.categories": "Kategorie OSD",
+  "ext.osd.cat.levels": "Jasność, głośność i podświetlenie",
+  "ext.osd.cat.toggles": "Przełączniki sprzętowe",
+  "ext.osd.cat.modes": "Tryby wydajności",
+  "ext.osd.cat.power": "Zasilanie i ładowanie",
+  "ext.osd.cat.alerts": "Ostrzeżenia i alerty",
+  "ext.osd.backlight.eco": "Tryb Eco włączony"
 }

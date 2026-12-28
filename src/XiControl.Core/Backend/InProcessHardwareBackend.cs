@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.Win32;
 using XiControl.Config;
 using XiControl.Contracts;
+using XiControl.Diagnostics;
 using XiControl.Extensions;
 using XiControl.Host;
 using XiControl.SystemIntegration;
@@ -391,12 +392,18 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
                 try
                 {
+                    var sw = DiagnosticLogBuffer.Shared.VerboseEnabled ? System.Diagnostics.Stopwatch.StartNew() : null;
                     var result = await ExecuteCommandCoreAsync(item.Command).ConfigureAwait(false);
+                    if (!result.Succeeded)
+                        DiagnosticLogBuffer.Shared.Record("Hardware", item.Command.GetType().Name, "Failed", result.ErrorDetail ?? result.ErrorCode.ToString());
+                    else if (sw is not null)
+                        DiagnosticLogBuffer.Shared.Record("Hardware", $"{item.Command.GetType().Name} ({sw.ElapsedMilliseconds} ms)", "OK");
                     item.Completion.TrySetResult(result);
                 }
                 catch (Exception ex)
                 {
                     Log.Ex($"InProcessBackend.Command({item.Command.GetType().Name})", ex);
+                    DiagnosticLogBuffer.Shared.Record("Hardware", item.Command.GetType().Name, "Failed", ex.Message);
                     item.Completion.TrySetResult(HardwareCommandResult.Fail(
                         HardwareErrorCode.UnexpectedError, CurrentSnapshot.Revision, ex.Message));
                 }
@@ -773,6 +780,11 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             case RefreshHardwareStateCommand c:
                 await RefreshLiveStateCoreAsync(c.SyncCareFromFirmware).ConfigureAwait(false);
                 return HardwareCommandResult.Ok(CurrentSnapshot.Revision);
+
+            case RedetectHardwareCapabilitiesCommand:
+                _capabilityEngine?.RefreshNow(forceSave: true);
+                flags = SnapshotChangeFlags.Capabilities;
+                break;
 
             default:
                 return HardwareCommandResult.Fail(HardwareErrorCode.InvalidArgument, CurrentSnapshot.Revision, "Unknown command");

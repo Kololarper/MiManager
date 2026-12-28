@@ -11,5 +11,7 @@ public interface IShellNavigator
     void OpenSettings(string? route = null);
     void ReloadQuickPanelLayout();
     void FlashSimulatedOsd(XiControl.Ui.OsdKind kind, string title, string? subtitle = null);
+    void PreviewSliderOsd(XiControl.Ui.EdgeLevel kind, int levelPercent);
+    void PreviewScrollLockOsd(bool isOn);
     void RequestExit();
 }

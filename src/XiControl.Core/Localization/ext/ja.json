@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "アクセシビリティ キーボード",
   "ext.winsettings.keys.a11y.desc": "Windows 設定 · 固定キー、フィルター キー、Print Screen ショートカット",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows 設定 · OS、ドライバー、ファームウェアの更新確認"
+  "ext.winsettings.update.desc": "Windows 設定 · OS、ドライバー、ファームウェアの更新確認",
+  "ext.osd.cards": "中央ステータスカード",
+  "ext.osd.cards.desc": "ロックキー、マイク、ハードウェア切替を見やすい中央カードで表示します。",
+  "ext.osd.morepos": "9つの位置すべて",
+  "ext.osd.monitor": "表示モニター",
+  "ext.osd.monitor.active": "アクティブなディスプレイ",
+  "ext.osd.monitor.primary": "プライマリディスプレイ",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "外付けキーボードを監視",
+  "ext.osd.extmic": "システムのマイクミュートを監視",
+  "ext.osd.categories": "OSD カテゴリ",
+  "ext.osd.cat.levels": "明るさ・音量・バックライト",
+  "ext.osd.cat.toggles": "ハードウェア切替",
+  "ext.osd.cat.modes": "パフォーマンスモード",
+  "ext.osd.cat.power": "電源と充電",
+  "ext.osd.cat.alerts": "警告とアラート",
+  "ext.osd.backlight.eco": "エコモード中"
 }

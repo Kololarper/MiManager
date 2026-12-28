@@ -13,19 +13,73 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 internal static class OsdSettingsPage
 {
     private static readonly int[] OsdDurations = [1000, 1500, 2000, 2800, 4000, 6000];
+    private static readonly OsdPosition[] PrimaryPresets = [OsdPosition.Top, OsdPosition.Bottom, OsdPosition.Center];
 
     public static UIElement Build(SettingsContext ctx)
     {
         var cfg = ctx.Store.Current.Config;
+        var prefs = ctx.UiPrefs;
         var stack = Win11Ui.CreatePageStack(Loc.T("settings.tab.osd"), Loc.T("settings.osd.sub"));
 
+        // 1. Placement, Appearance & Live Preview
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.osd.look")));
-        stack.Children.Add(Win11Ui.Card(
+
+        var posCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        var comboPositions = new List<OsdPosition>(PrimaryPresets);
+        bool suppressPosEvent = false;
+
+        void PopulatePositionCombo(OsdPosition selected)
+        {
+            suppressPosEvent = true;
+            comboPositions.Clear();
+            comboPositions.AddRange(PrimaryPresets);
+            if (!comboPositions.Contains(selected))
+                comboPositions.Add(selected);
+
+            posCombo.Items.Clear();
+            foreach (var p in comboPositions)
+                posCombo.Items.Add(Capitalize(Loc.T("settings.osd.position." + p.ToString().ToLowerInvariant())));
+            posCombo.SelectedIndex = Math.Max(0, comboPositions.IndexOf(selected));
+            suppressPosEvent = false;
+        }
+
+        PopulatePositionCombo(cfg.OsdPosition);
+        posCombo.SelectionChanged += (_, _) =>
+        {
+            if (suppressPosEvent || posCombo.SelectedIndex < 0 || posCombo.SelectedIndex >= comboPositions.Count)
+                return;
+            var chosen = comboPositions[posCombo.SelectedIndex];
+            _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(Position: chosen));
+        };
+
+        var legacyPicker = new OsdPositionPickerControl(cfg.OsdPosition, pos =>
+        {
+            PopulatePositionCombo(pos);
+            _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(Position: pos));
+        });
+
+        stack.Children.Add(Win11Ui.ExpanderCard(
             Loc.T("settings.osd.position"),
             Loc.T("settings.osd.position.desc"),
-            new OsdPositionPickerControl(cfg.OsdPosition, pos => _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(Position: pos))),
-            FluentRegularIcon.Alert));
+            posCombo,
+            [Win11Ui.ChildCard(ForkLoc.T("ext.osd.morepos"), null, legacyPicker)],
+            FluentRegularIcon.Alert,
+            isExpanded: false));
 
+        // Target display (Active / Primary)
+        string[] monValues = ["active", "primary"];
+        var monCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        monCombo.Items.Add(ForkLoc.T("ext.osd.monitor.active"));
+        monCombo.Items.Add(ForkLoc.T("ext.osd.monitor.primary"));
+        monCombo.SelectedIndex = string.Equals(prefs.OsdMonitorMode, "primary", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        monCombo.SelectionChanged += (_, _) =>
+        {
+            if (monCombo.SelectedIndex >= 0)
+                prefs.SetOsdMonitorMode(monValues[monCombo.SelectedIndex]);
+        };
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.monitor"), null, monCombo, FluentRegularIcon.Desktop));
+
+        // Display duration
         int[] durItems = OsdDurations.Contains(cfg.OsdDurationMs) ? OsdDurations : [.. OsdDurations.Append(cfg.OsdDurationMs).Order()];
         var durCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
         foreach (int ms in durItems) durCombo.Items.Add(Loc.T("settings.osd.duration.sec", ms / 1000.0));
@@ -38,6 +92,22 @@ internal static class OsdSettingsPage
         };
         stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.duration"), Loc.T("settings.osd.duration.desc"), durCombo, FluentRegularIcon.Timer));
 
+        // Shared theme (Quick Settings, Monitor & OSD)
+        string?[] flyoutThemeValues = ["system", null, "light"];
+        var themeCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        themeCombo.Items.Add(Loc.T("theme.system"));
+        themeCombo.Items.Add(Loc.T("theme.dark"));
+        themeCombo.Items.Add(Loc.T("theme.light"));
+        int curTheme = cfg.FlyoutTheme is null ? 1 : Array.IndexOf(flyoutThemeValues, cfg.FlyoutTheme.ToLowerInvariant());
+        themeCombo.SelectedIndex = curTheme < 0 ? 1 : curTheme;
+        themeCombo.SelectionChanged += (_, _) =>
+        {
+            if (themeCombo.SelectedIndex >= 0)
+                _ = ctx.Backend.ExecuteAsync(new SetFlyoutThemeCommand(flyoutThemeValues[themeCombo.SelectedIndex]));
+        };
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.pers.flyouttheme"), ForkLoc.T("ext.pers.flyouttheme.desc"), themeCombo, FluentRegularIcon.DarkTheme));
+
+        // Transparency
         int curTrans = OsdOpacity.Clamp(cfg.OsdTransparencyPercent);
         int[] steps = [.. Enumerable.Range(0, OsdOpacity.MaxPercent / 10 + 1).Select(i => i * 10)];
         int[] transItems = steps.Contains(curTrans) ? steps : [.. steps.Append(curTrans).Order()];
@@ -52,24 +122,114 @@ internal static class OsdSettingsPage
         };
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.osd.transparency"), Loc.T("settings.osd.transparency.desc"), transCombo, FluentRegularIcon.Eye));
 
-        var previewBtn = new Button { Content = Loc.T("settings.osd.preview.btn") };
-        previewBtn.Click += (_, _) => _ = ctx.Backend.ExecuteAsync(new PreviewOsdCommand());
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.osd.preview"), Loc.T("settings.osd.preview.desc"), previewBtn, FluentRegularIcon.Play));
+        // Clear, labeled live preview buttons (4-column grid never overflows across 18 languages)
+        var previewGrid = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, -2, 0, 2) };
+        for (int i = 0; i < 4; i++)
+            previewGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.locks")));
-        stack.Children.Add(Win11Ui.Caption(Loc.T("settings.osd.locks.note")));
+        Button MakePreviewBtn(int col, string label, Action onClick)
+        {
+            var btn = new Button
+            {
+                Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 6, 8, 6),
+            };
+            ToolTipService.SetToolTip(btn, label);
+            btn.Click += (_, _) => onClick();
+            Grid.SetColumn(btn, col);
+            previewGrid.Children.Add(btn);
+            return btn;
+        }
 
-        void AddLockRow(LockOsd key, string titleKey) =>
-            stack.Children.Add(Win11Ui.Card(Loc.T(titleKey), Loc.T(titleKey + ".desc"),
-                Win11Ui.Switch(!cfg.HiddenLockOsds.Contains(key),
-                    on => _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(ToggleLockKey: key, ShowLockOsd: on))),
-                FluentRegularIcon.LockClosed));
+        MakePreviewBtn(0, Loc.T("osd.capslock"), () => _ = ctx.Backend.ExecuteAsync(new PreviewOsdCommand()));
+        MakePreviewBtn(1, Loc.T("settings.bright.group"), () => ctx.Navigator.PreviewSliderOsd(EdgeLevel.Brightness, 70));
+        MakePreviewBtn(2, ForkLoc.T("ext.settings.volume"), () => ctx.Navigator.PreviewSliderOsd(EdgeLevel.Volume, 45));
+        MakePreviewBtn(3, Loc.T("osd.backlight"), () => ctx.Navigator.FlashSimulatedOsd(OsdKind.Backlight, Loc.T("osd.backlight"), "100%"));
 
-        AddLockRow(LockOsd.CapsLock, "settings.osd.lock.caps");
-        AddLockRow(LockOsd.NumLock, "settings.osd.lock.num");
-        AddLockRow(LockOsd.FnLock, "settings.osd.lock.fn");
-        AddLockRow(LockOsd.WinKeyLock, "settings.osd.lock.winkey");
+        stack.Children.Add(Win11Ui.Card(
+            Loc.T("settings.osd.preview"),
+            Loc.T("settings.osd.preview.desc"),
+            rightControl: null,
+            FluentRegularIcon.Play));
+        stack.Children.Add(previewGrid);
 
+        // 2. What to show (collapsed groups keep the page calm and scannable)
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.categories")));
+
+        UIElement MakeCategorySwitch(string id) =>
+            Win11Ui.Switch(prefs.IsOsdCategoryEnabled(id), on => prefs.SetOsdCategoryEnabled(id, on));
+
+        // Levels (Brightness, Volume, Keyboard Backlight)
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.cat.levels"), null, MakeCategorySwitch("levels"), FluentRegularIcon.SlideSize));
+
+        // Lock keys grouped neatly inside one expander (all 5 lock keys + external keyboard watcher)
+        var lockChildren = new List<UIElement>();
+        var localHiddenLocks = new HashSet<LockOsd>(cfg.HiddenLockOsds);
+        bool localScrollEnabled = prefs.OsdScrollLockEnabled;
+
+        int CountEnabledLocks()
+        {
+            int n = localScrollEnabled ? 1 : 0;
+            foreach (var k in new[] { LockOsd.CapsLock, LockOsd.NumLock, LockOsd.FnLock, LockOsd.WinKeyLock })
+                if (!localHiddenLocks.Contains(k)) n++;
+            return n;
+        }
+
+        var lockCountText = new TextBlock
+        {
+            Text = $"{CountEnabledLocks()} / 5",
+            FontSize = 12,
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        UIElement MakeLockChild(LockOsd key, string titleKey) =>
+            Win11Ui.ChildCard(Loc.T(titleKey), Loc.T(titleKey + ".desc"),
+                Win11Ui.Switch(!localHiddenLocks.Contains(key), on =>
+                {
+                    if (on) localHiddenLocks.Remove(key); else localHiddenLocks.Add(key);
+                    lockCountText.Text = $"{CountEnabledLocks()} / 5";
+                    _ = ctx.Backend.ExecuteAsync(new SetOsdPreferencesCommand(ToggleLockKey: key, ShowLockOsd: on));
+                }));
+
+        lockChildren.Add(MakeLockChild(LockOsd.CapsLock, "settings.osd.lock.caps"));
+        lockChildren.Add(MakeLockChild(LockOsd.NumLock, "settings.osd.lock.num"));
+        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.scrolllock"), null,
+            Win11Ui.Switch(localScrollEnabled, on =>
+            {
+                localScrollEnabled = on;
+                lockCountText.Text = $"{CountEnabledLocks()} / 5";
+                prefs.SetOsdScrollLockEnabled(on);
+            })));
+        lockChildren.Add(MakeLockChild(LockOsd.FnLock, "settings.osd.lock.fn"));
+        lockChildren.Add(MakeLockChild(LockOsd.WinKeyLock, "settings.osd.lock.winkey"));
+        lockChildren.Add(Win11Ui.ChildCard(ForkLoc.T("ext.osd.extlocks"), null,
+            Win11Ui.Switch(prefs.OsdExternalLockWatcher, prefs.SetOsdExternalLockWatcher)));
+
+        stack.Children.Add(Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.osd.locks"),
+            Loc.T("settings.osd.locks.note"),
+            lockCountText,
+            lockChildren,
+            FluentRegularIcon.LockClosed,
+            isExpanded: false));
+
+        // Hardware toggles (with OS-wide mic mute watcher neatly tucked inside)
+        stack.Children.Add(Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.osd.cat.toggles"),
+            null,
+            MakeCategorySwitch("toggles"),
+            [Win11Ui.ChildCard(ForkLoc.T("ext.osd.extmic"), null,
+                Win11Ui.Switch(prefs.OsdExternalMicWatcher, prefs.SetOsdExternalMicWatcher))],
+            FluentRegularIcon.Apps,
+            isExpanded: false));
+
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.cat.modes"), null, MakeCategorySwitch("modes"), FluentRegularIcon.Gauge));
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.cat.power"), null, MakeCategorySwitch("power"), FluentRegularIcon.BatteryCharge));
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.osd.cat.alerts"), null, MakeCategorySwitch("alerts"), FluentRegularIcon.Info));
+
+        // 3. Related settings
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.osd.more")));
         stack.Children.Add(Win11Ui.NavCard(
             ForkLoc.T("ext.osd.link.charger"),
@@ -84,4 +244,7 @@ internal static class OsdSettingsPage
 
         return stack;
     }
+
+    private static string Capitalize(string s) =>
+        string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
 }

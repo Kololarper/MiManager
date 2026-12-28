@@ -23,7 +23,15 @@ public sealed record UiPreferencesSnapshot(
     bool DeveloperOptionsWarningAccepted = false,
     IReadOnlyDictionary<string, string>? CapabilityOverrides = null,
     bool DebugModeEnabled = false,
-    bool IncludePreReleasesInUpdates = false);
+    bool IncludePreReleasesInUpdates = false,
+    bool MonitorAlwaysOnTop = true,
+    int MonitorIntervalMs = 1000,
+    bool OsdCenteredStatusCards = true,
+    string OsdMonitorMode = "active",
+    bool OsdScrollLockEnabled = true,
+    bool OsdExternalLockWatcher = true,
+    bool OsdExternalMicWatcher = true,
+    ImmutableArray<string>? OsdDisabledCategories = null);
 
 /// <summary>
 /// Thread-safe single-writer authority for Mi Manager UI-owned preferences (<c>extensions.json</c>),
@@ -280,6 +288,135 @@ public sealed class UiPreferencesService
         Changed?.Invoke(next);
     }
 
+    public bool MonitorAlwaysOnTop => Current.MonitorAlwaysOnTop;
+    public int MonitorIntervalMs => Current.MonitorIntervalMs;
+    public bool OsdCenteredStatusCards => Current.OsdCenteredStatusCards;
+    public string OsdMonitorMode => Current.OsdMonitorMode;
+    public bool OsdScrollLockEnabled => Current.OsdScrollLockEnabled;
+    public bool OsdExternalLockWatcher => Current.OsdExternalLockWatcher;
+    public bool OsdExternalMicWatcher => Current.OsdExternalMicWatcher;
+
+    public bool IsOsdCategoryEnabled(string categoryId)
+    {
+        var disabled = Current.OsdDisabledCategories;
+        if (disabled is null || disabled.Value.IsDefaultOrEmpty) return true;
+        return !disabled.Value.Any(c => string.Equals(c, categoryId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void SetOsdCenteredStatusCards(bool enabled)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.OsdCenteredStatusCards == enabled) return;
+            _cfg.OsdCenteredStatusCards = enabled;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetOsdMonitorMode(string? mode)
+    {
+        string normalized = ForkConfig.NormalizeOsdMonitorMode(mode);
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (string.Equals(_cfg.OsdMonitorMode, normalized, StringComparison.OrdinalIgnoreCase)) return;
+            _cfg.OsdMonitorMode = normalized;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetOsdScrollLockEnabled(bool enabled)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.OsdScrollLockEnabled == enabled) return;
+            _cfg.OsdScrollLockEnabled = enabled;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetOsdExternalLockWatcher(bool enabled)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.OsdExternalLockWatcher == enabled) return;
+            _cfg.OsdExternalLockWatcher = enabled;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetOsdExternalMicWatcher(bool enabled)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.OsdExternalMicWatcher == enabled) return;
+            _cfg.OsdExternalMicWatcher = enabled;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetOsdCategoryEnabled(string categoryId, bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(categoryId)) return;
+        string clean = categoryId.Trim().ToLowerInvariant();
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            var list = _cfg.OsdDisabledCategories is not null
+                ? new List<string>(_cfg.OsdDisabledCategories)
+                : new List<string>();
+            if (enabled)
+                list.RemoveAll(s => string.Equals(s, clean, StringComparison.OrdinalIgnoreCase));
+            else if (!list.Any(s => string.Equals(s, clean, StringComparison.OrdinalIgnoreCase)))
+                list.Add(clean);
+            _cfg.OsdDisabledCategories = list.Count > 0 ? list : null;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetMonitorAlwaysOnTop(bool alwaysOnTop)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.MonitorAlwaysOnTop == alwaysOnTop) return;
+            _cfg.MonitorAlwaysOnTop = alwaysOnTop;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
+    public void SetMonitorIntervalMs(int intervalMs)
+    {
+        int normalized = ForkConfig.NormalizeMonitorIntervalMs(intervalMs);
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.MonitorIntervalMs == normalized) return;
+            _cfg.MonitorIntervalMs = normalized;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
+    }
+
     /// <summary>
     /// Performs a one-time non-destructive import of <c>MonitorX</c>, <c>MonitorY</c>,
     /// <c>MonitorView</c>, and <c>MonitorCompactMetric</c> from <see cref="AppConfig"/> (<c>config.json</c>)
@@ -498,5 +635,13 @@ public sealed class UiPreferencesService
             ? new Dictionary<string, string>(co, StringComparer.OrdinalIgnoreCase)
             : null,
         DebugModeEnabled: cfg.DebugModeEnabled,
-        IncludePreReleasesInUpdates: cfg.IncludePreReleasesInUpdates);
+        IncludePreReleasesInUpdates: cfg.IncludePreReleasesInUpdates,
+        MonitorAlwaysOnTop: cfg.MonitorAlwaysOnTop,
+        MonitorIntervalMs: cfg.MonitorIntervalMs,
+        OsdCenteredStatusCards: cfg.OsdCenteredStatusCards,
+        OsdMonitorMode: cfg.OsdMonitorMode ?? "active",
+        OsdScrollLockEnabled: cfg.OsdScrollLockEnabled,
+        OsdExternalLockWatcher: cfg.OsdExternalLockWatcher,
+        OsdExternalMicWatcher: cfg.OsdExternalMicWatcher,
+        OsdDisabledCategories: cfg.OsdDisabledCategories is { Count: > 0 } dc ? [.. dc] : null);
 }

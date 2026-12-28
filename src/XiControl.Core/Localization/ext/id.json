@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Keyboard aksesibilitas",
   "ext.winsettings.keys.a11y.desc": "Setelan Windows · Tombol lekat, tombol filter, dan pintasan Print Screen",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Setelan Windows · Periksa pembaruan OS, driver, dan firmware"
+  "ext.winsettings.update.desc": "Setelan Windows · Periksa pembaruan OS, driver, dan firmware",
+  "ext.osd.cards": "Kartu status di tengah",
+  "ext.osd.cards.desc": "Tampilkan tombol kunci, mikrofon, dan sakelar perangkat keras sebagai kartu tengah yang jelas.",
+  "ext.osd.morepos": "Semua 9 posisi",
+  "ext.osd.monitor": "Layar target",
+  "ext.osd.monitor.active": "Layar aktif",
+  "ext.osd.monitor.primary": "Layar utama",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Pantau keyboard eksternal",
+  "ext.osd.extmic": "Pantau bisu mikrofon sistem",
+  "ext.osd.categories": "Kategori OSD",
+  "ext.osd.cat.levels": "Kecerahan, volume & lampu latar",
+  "ext.osd.cat.toggles": "Sakelar perangkat keras",
+  "ext.osd.cat.modes": "Mode performa",
+  "ext.osd.cat.power": "Daya & pengisian",
+  "ext.osd.cat.alerts": "Peringatan & notifikasi",
+  "ext.osd.backlight.eco": "Mode Eco aktif"
 }

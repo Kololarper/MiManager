@@ -66,6 +66,10 @@ public enum FluentRegularIcon
     Info,
     KeyCommand,
     Keyboard,
+    KeyboardBacklightAuto,
+    KeyboardBacklightHigh,
+    KeyboardBacklightLow,
+    KeyboardBacklightOff,
     Laptop,
     LeafTwo,
     Lightbulb,
@@ -164,6 +168,10 @@ public static class FluentIcons
         FluentRegularIcon.Info => "info.svg",
         FluentRegularIcon.KeyCommand => "key_command.svg",
         FluentRegularIcon.Keyboard => "keyboard.svg",
+        FluentRegularIcon.KeyboardBacklightAuto => "keyboard_backlight_auto.svg",
+        FluentRegularIcon.KeyboardBacklightHigh => "keyboard_backlight_high.svg",
+        FluentRegularIcon.KeyboardBacklightLow => "keyboard_backlight_low.svg",
+        FluentRegularIcon.KeyboardBacklightOff => "keyboard_backlight_off.svg",
         FluentRegularIcon.Laptop => "laptop.svg",
         FluentRegularIcon.LeafTwo => "leaf_two.svg",
         FluentRegularIcon.Lightbulb => "lightbulb.svg",
@@ -247,17 +255,9 @@ public static class FluentIcons
         return CreateRegularIcon(FallbackRegular(icon), size);
     }
 
-    /// <summary>
-    /// Creates a crisp monochromatic Fluent Regular <see cref="PathIcon"/> that automatically
-    /// follows the enclosing foreground / Windows 11 theme brushes.
-    /// </summary>
-    public static IconElement CreateRegularIcon(
-        FluentRegularIcon icon,
-        double size = 20,
-        Brush? foreground = null,
-        double opacity = 1.0)
-    {
-        string? pathData = RegularPathCache.GetOrAdd(icon, static key =>
+    /// <summary>Returns cached normalized XAML path markup (<c>20×20</c> coordinate space) for a Regular SVG icon.</summary>
+    public static string? GetRegularPathData(FluentRegularIcon icon) =>
+        RegularPathCache.GetOrAdd(icon, static key =>
         {
             string fullPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "Regular", GetRegularFileName(key));
             if (!File.Exists(fullPath))
@@ -272,6 +272,18 @@ public static class FluentIcons
                 return null;
             }
         });
+
+    /// <summary>
+    /// Creates a crisp monochromatic Fluent Regular <see cref="PathIcon"/> that automatically
+    /// follows the enclosing foreground / Windows 11 theme brushes.
+    /// </summary>
+    public static IconElement CreateRegularIcon(
+        FluentRegularIcon icon,
+        double size = 20,
+        Brush? foreground = null,
+        double opacity = 1.0)
+    {
+        string? pathData = GetRegularPathData(icon);
 
         if (!string.IsNullOrEmpty(pathData))
         {

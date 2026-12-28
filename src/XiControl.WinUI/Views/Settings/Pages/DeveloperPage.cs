@@ -10,8 +10,7 @@ namespace XiControl.WinUI.Views.Settings.Pages;
 
 /// <summary>
 /// Clean Windows 11 Settings entry point for the standalone <see cref="DeveloperConsoleWindow"/>.
-/// Keeps Settings calm and lightweight while giving one-click access to capability overrides,
-/// hardware probes, UI/OSD simulation, IPC/recovery diagnostics, and live logs.
+/// Shows live diagnostic status chips and direct jump buttons into the Developer Console tabs.
 /// </summary>
 internal static class DeveloperPage
 {
@@ -20,10 +19,11 @@ internal static class DeveloperPage
         var prefs = ctx.UiPrefs.Current;
         var overrides = prefs.CapabilityOverrides;
         int overrideCount = overrides?.Count ?? 0;
+        var snap = ctx.Store.Current;
 
         var stack = Win11Ui.CreatePageStack(
             "Developer Options",
-            "Launch the standalone Developer Console for capability overrides, diagnostics, simulation, and live logs.");
+            "Launch the standalone Developer Console for full audits, sensors, overrides, simulators, 18-locale QA, config/updates, and live logs.");
 
         if (!prefs.DeveloperOptionsWarningAccepted)
         {
@@ -39,23 +39,47 @@ internal static class DeveloperPage
                 acceptBtn));
         }
 
-        // Primary launcher for the standalone Developer Console window
-        var openBtn = new Button { Content = "Open Developer Console" };
+        // Primary launcher
+        var openBtn = new Button
+        {
+            Content = "Open Developer Console",
+            Style = Application.Current.Resources.TryGetValue("AccentButtonStyle", out var s) && s is Style st ? st : null,
+        };
         openBtn.Click += (_, _) =>
         {
             DiagnosticLogBuffer.Shared.Record("DeveloperConsole", "Opened", "OK");
             DeveloperConsoleWindow.OpenOrActivate(ctx);
         };
-        string consoleSummary = overrideCount > 0
-            ? $"{overrideCount} manual override(s) active · Opens in a separate window for side-by-side testing."
-            : "Opens in a separate window so you can test Settings, Quick Settings, Monitor, and OSDs side-by-side.";
+        string consoleSummary =
+            $"{ctx.Backend.GetType().Name} · Rev {snap.Revision} · {DevUi.LogEntrySummary()}" +
+            (overrideCount > 0 ? $" · {overrideCount} override(s)" : "");
         stack.Children.Add(Win11Ui.Card(
             "Developer Console",
             consoleSummary,
             openBtn,
             FluentRegularIcon.DeveloperBoard));
 
-        // Quick navigation & update channel preferences
+        // Direct jump buttons into key Developer Console tabs
+        var jumpGrid = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 6) };
+        for (int i = 0; i < 4; i++) jumpGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        (string Label, string Tab)[] quickTabs =
+        [
+            ("Full Audit", "overview"),
+            ("Capabilities", "capabilities"),
+            ("Simulators", "simulators"),
+            ("Live Logs", "logs"),
+        ];
+        for (int i = 0; i < quickTabs.Length; i++)
+        {
+            var (label, tab) = quickTabs[i];
+            var btn = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 6, 10, 6) };
+            btn.Click += (_, _) => DeveloperConsoleWindow.OpenOrActivate(ctx, tab);
+            Grid.SetColumn(btn, i);
+            jumpGrid.Children.Add(btn);
+        }
+        stack.Children.Add(jumpGrid);
+
+        // Quick preferences
         stack.Children.Add(Win11Ui.SectionHeader("Preferences"));
         stack.Children.Add(Win11Ui.Card(
             "Show Developer Options in sidebar",
@@ -66,6 +90,17 @@ internal static class DeveloperPage
                 refreshNav();
             }),
             FluentRegularIcon.DeveloperBoard));
+
+        stack.Children.Add(Win11Ui.Card(
+            "Verbose diagnostic tracing",
+            "Records IPC/hardware command latencies and AppLog messages in Live Logs.",
+            Win11Ui.Switch(prefs.DebugModeEnabled, on =>
+            {
+                ctx.UiPrefs.SetDebugModeEnabled(on);
+                DiagnosticLogBuffer.Shared.VerboseEnabled = on;
+                DiagnosticLogBuffer.Shared.Record("DebugMode", $"VerboseTracing={on}", "OK");
+            }),
+            FluentRegularIcon.Pulse));
 
         stack.Children.Add(Win11Ui.Card(
             "Include pre-releases when checking for updates",

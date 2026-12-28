@@ -37,8 +37,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
     private OemDriverCatalogService? _drivers;
     private SettingsContext? _settingsCtx;
 
-    private OsdOverlayWindow? _osd;
-    private EdgeLevelWindow? _edgeLevel;
+    private OsdManager? _osdManager;
     private QuickPanelWindow? _quickPanel;
     private SettingsWindow? _settings;
     private MonitorWindow? _monitor;
@@ -64,11 +63,11 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
         _uiPrefs = uiPrefs;
         _updates = updates;
         _drivers = drivers;
+        DiagnosticLogBuffer.Shared.VerboseEnabled = uiPrefs.Current.DebugModeEnabled;
         _settingsCtx = new SettingsContext(backend, store, uiPrefs, updates, drivers, this);
 
-        // Keep-alive hidden OSD window keeps WinUI 3 message loop active while running in tray
-        _osd = new OsdOverlayWindow(store);
-        _edgeLevel = new EdgeLevelWindow(store);
+        // Central OSD coordinator owns keep-alive OSD windows + OS lock/mic watchers
+        _osdManager = new OsdManager(store, uiPrefs, () => IsQuickPanelVisible);
 
         _trayMenu = new Win32TrayMenu(backend, store)
         {
@@ -77,6 +76,8 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
             OpenSettings = () => OpenSettings(),
             ExitRequested = RequestExit,
             MonitorVisible = () => IsMonitorVisible,
+            MonitorClickThrough = () => _monitor?.IsClickThrough == true,
+            DisableMonitorClickThrough = () => _monitor?.SetClickThrough(false),
         };
 
         _backend.EventReceived += OnBackendEvent;
@@ -131,7 +132,13 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
     public void ReloadQuickPanelLayout() => _quickPanel?.ReloadModes();
 
     public void FlashSimulatedOsd(OsdKind kind, string title, string? subtitle = null) =>
-        _osd?.Flash(kind, title, subtitle, ChargeBadge.None);
+        _osdManager?.ShowOsd(kind, title, subtitle, ChargeBadge.None, force: true);
+
+    public void PreviewSliderOsd(EdgeLevel kind, int levelPercent) =>
+        _osdManager?.PreviewSlider(kind, levelPercent);
+
+    public void PreviewScrollLockOsd(bool isOn) =>
+        _osdManager?.PreviewScrollLock(isOn);
 
     public void OpenSettings(string? route = null)
     {
@@ -174,8 +181,8 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
 
     private void ReclaimHiddenSettingsWindow()
     {
-        // Keep-alive _osd Window must remain live so WinUI's DispatcherQueue stays warm for tray/OSD/QuickPanel.
-        if (_disposed || _settings is null || _settings.IsWindowVisible || _osd is null)
+        // Keep-alive _osdManager windows must remain live so WinUI's DispatcherQueue stays warm for tray/OSD/QuickPanel.
+        if (_disposed || _settings is null || _settings.IsWindowVisible || _osdManager is null)
             return;
 
         _lastSettingsRoute = _settings.ActiveRoute;
@@ -189,15 +196,16 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
     public void ToggleMonitor()
     {
         if (_backend is null || _store is null || _uiPrefs is null || _disposed) return;
-        _monitor ??= new MonitorWindow(_backend, _store, _uiPrefs);
+        _monitor ??= new MonitorWindow(
+            _backend,
+            _store,
+            _uiPrefs,
+            openQuickSettings: ToggleQuickPanel,
+            openSettings: () => OpenSettings());
         _monitor.Toggle();
     }
 
-    public void ApplyOsdSettings()
-    {
-        _osd?.ApplySettings();
-        _edgeLevel?.ApplySettings();
-    }
+    public void ApplyOsdSettings() => _osdManager?.ApplySettings();
 
     public void ApplyTrayMetricSettings()
     {
@@ -271,18 +279,16 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 UiDispatcher.Post(() =>
                 {
                     if (_disposed) return;
-                    if (!osd.ForceEvenIfQuickPanelOpen && IsQuickPanelVisible)
-                        return;
-                    _osd?.Flash(osd.Kind, osd.Title, osd.Subtitle, osd.Badge);
+                    _osdManager?.ShowOsd(osd.Kind, osd.Title, osd.Subtitle, osd.Badge, force: osd.ForceEvenIfQuickPanelOpen);
                 });
                 break;
 
             case EdgeLevelChangedEvent el:
-                UiDispatcher.Post(() => { if (!_disposed) _edgeLevel?.ShowLevel(el.Kind, el.LevelPercent); });
+                UiDispatcher.Post(() => { if (!_disposed) _osdManager?.ShowEdgeLevel(el.Kind, el.LevelPercent); });
                 break;
 
             case EdgeLevelExternalChangeEvent ex:
-                UiDispatcher.Post(() => { if (!_disposed) _edgeLevel?.Elsewhere(ex.Kind, ex.LevelPercent); });
+                UiDispatcher.Post(() => { if (!_disposed) _osdManager?.HideEdgeLevelElsewhere(ex.Kind, ex.LevelPercent); });
                 break;
 
             case TrayIconChangedEvent ti:
@@ -351,8 +357,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                     _metricIcon?.ThemeChanged();
                     _settings?.ApplyTheme();
                     _quickPanel?.ApplyTheme();
-                    _osd?.ApplyTheme();
-                    _edgeLevel?.ApplyTheme();
+                    _osdManager?.ApplyTheme();
                     _monitor?.ApplyTheme();
                 });
                 break;
@@ -362,7 +367,7 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
                 {
                     if (_disposed) return;
                     _quickPanel?.ApplyTheme();
-                    _osd?.ApplyTheme();
+                    _osdManager?.ApplyTheme();
                     _monitor?.ApplyTheme();
                 });
                 break;
@@ -408,7 +413,6 @@ public sealed class WinUiShell : IShellNavigator, IDisposable
         try { _quickPanel?.CloseForShutdown(); } catch { /* ignore */ }
         try { _settings?.CloseForShutdown(); } catch { /* ignore */ }
         try { _monitor?.CloseForShutdown(); } catch { /* ignore */ }
-        try { _edgeLevel?.CloseForShutdown(); } catch { /* ignore */ }
-        try { _osd?.CloseForShutdown(); } catch { /* ignore */ }
+        try { _osdManager?.CloseForShutdown(); } catch { /* ignore */ }
     }
 }

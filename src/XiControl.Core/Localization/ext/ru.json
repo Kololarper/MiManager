@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Спец. возможности клавиатуры",
   "ext.winsettings.keys.a11y.desc": "Параметры Windows · Залипание, фильтрация клавиш и Print Screen",
   "ext.winsettings.update.title": "Центр обновления Windows",
-  "ext.winsettings.update.desc": "Параметры Windows · Обновления ОС, драйверов и прошивки"
+  "ext.winsettings.update.desc": "Параметры Windows · Обновления ОС, драйверов и прошивки",
+  "ext.osd.cards": "Карточки состояния по центру",
+  "ext.osd.cards.desc": "Показывать клавиши блокировки, микрофон и аппаратные переключатели крупными карточками по центру.",
+  "ext.osd.morepos": "Все 9 позиций",
+  "ext.osd.monitor": "Целевой экран",
+  "ext.osd.monitor.active": "Активный экран",
+  "ext.osd.monitor.primary": "Основной экран",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Отслеживать внешние клавиатуры",
+  "ext.osd.extmic": "Отслеживать отключение микрофона",
+  "ext.osd.categories": "Категории OSD",
+  "ext.osd.cat.levels": "Яркость, громкость и подсветка",
+  "ext.osd.cat.toggles": "Аппаратные переключатели",
+  "ext.osd.cat.modes": "Режимы производительности",
+  "ext.osd.cat.power": "Питание и зарядка",
+  "ext.osd.cat.alerts": "Предупреждения и оповещения",
+  "ext.osd.backlight.eco": "Режим Эко включён"
 }

@@ -61,7 +61,8 @@ public sealed class InstallOrchestratorTests : IDisposable
         var components = new FakeComponentRegistrar();
 
         var orch = new InstallOrchestrator(
-            payload, env, detector, runner, procs, shortcuts, registry, components, log);
+            payload, env, detector, runner, procs, shortcuts, registry, components, log,
+            defaultInstallDirectory: Path.Combine(_root, "DefaultInstall"));
 
         return (orch, log, payload, env, detector, runner, procs, shortcuts, registry, components);
     }
@@ -390,6 +391,98 @@ public sealed class InstallOrchestratorTests : IDisposable
     }
 
     [Fact]
+    public async Task InterruptedInPlaceUpdate_RestoresPreviousFilesAndConfigBackups()
+    {
+        var h = CreateHarness(extraPayloadFiles: 10);
+        (await h.Orchestrator.InstallAsync(new InstallOptions
+        {
+            TargetDirectory = _installDir,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        })).Success.Should().BeTrue();
+
+        SeedUserConfig("{\"KeepMe\":true}", "{\"AppTheme\":\"dark\"}");
+        File.WriteAllText(Path.Combine(_installDir, "MiManager.dll"), "original-dll-v1");
+
+        // Cancel halfway through extracting a clean in-place update
+        using var cts = new CancellationTokenSource();
+        h.Payload.CancelAfterExtractCount = 4;
+        h.Payload.OnCancelTrigger = () => cts.Cancel();
+
+        var update = await h.Orchestrator.InstallAsync(new InstallOptions
+        {
+            TargetDirectory = _installDir,
+            AlreadyInstalledMode = AlreadyInstalledMode.InPlaceUpdate,
+            CleanUserConfig = true,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        }, ct: cts.Token);
+
+        update.Success.Should().BeFalse();
+        update.ErrorCode.Should().Be(InstallerErrorCode.OperationCancelled);
+        File.ReadAllText(Path.Combine(_installDir, "MiManager.dll")).Should().Be("original-dll-v1");
+        File.ReadAllText(Path.Combine(_user.MiManagerDataDir, "config.json")).Should().Be("{\"KeepMe\":true}");
+    }
+
+    [Fact]
+    public async Task InterruptedMigration_LeavesOriginalInstallIntact_AndRemovesPartialTarget()
+    {
+        var h = CreateHarness(extraPayloadFiles: 10);
+        (await h.Orchestrator.InstallAsync(new InstallOptions
+        {
+            TargetDirectory = _installDir,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        })).Success.Should().BeTrue();
+
+        using var cts = new CancellationTokenSource();
+        h.Payload.CancelAfterExtractCount = 3;
+        h.Payload.OnCancelTrigger = () => cts.Cancel();
+
+        var migrate = await h.Orchestrator.InstallAsync(new InstallOptions
+        {
+            TargetDirectory = _secondInstallDir,
+            AlreadyInstalledMode = AlreadyInstalledMode.MigrateToTarget,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        }, ct: cts.Token);
+
+        migrate.Success.Should().BeFalse();
+        migrate.ErrorCode.Should().Be(InstallerErrorCode.OperationCancelled);
+        File.Exists(Path.Combine(_installDir, "MiManager.exe")).Should().BeTrue();
+        Directory.Exists(_secondInstallDir).Should().BeFalse();
+        h.Registry.Entry!.InstallLocation.Should().Be(_installDir);
+    }
+
+    [Fact]
+    public async Task InterruptedRepair_RestoresOriginalFiles()
+    {
+        var h = CreateHarness(extraPayloadFiles: 10);
+        (await h.Orchestrator.InstallAsync(new InstallOptions
+        {
+            TargetDirectory = _installDir,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        })).Success.Should().BeTrue();
+
+        File.WriteAllText(Path.Combine(_installDir, "App.xbf"), "previous-content");
+        using var cts = new CancellationTokenSource();
+        h.Payload.CancelAfterExtractCount = 6;
+        h.Payload.OnCancelTrigger = () => cts.Cancel();
+
+        var repair = await h.Orchestrator.RepairAsync(new RepairOptions
+        {
+            TargetDirectory = _installDir,
+            SetupExecutablePath = _fakeSetupExe,
+            User = _user
+        }, ct: cts.Token);
+
+        repair.Success.Should().BeFalse();
+        repair.ErrorCode.Should().Be(InstallerErrorCode.OperationCancelled);
+        File.ReadAllText(Path.Combine(_installDir, "App.xbf")).Should().Be("previous-content");
+    }
+
+    [Fact]
     public async Task InsufficientPermissions_ReturnsRecoverablePermissionError_AndPreservesConfig()
     {
         var h = CreateHarness();
@@ -488,7 +581,8 @@ public sealed class InstallOrchestratorTests : IDisposable
         public bool CanWrite { get; set; } = true;
         public bool FailDiskSpace { get; set; }
 
-        public string NormalizeAndValidateInstallPath(string rawPath) => _inner.NormalizeAndValidateInstallPath(rawPath);
+        public string NormalizeAndValidateInstallPath(string rawPath) =>
+            Path.GetFullPath(rawPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
         public void EnsureDiskSpace(string targetDirectory, long requiredBytes)
         {
@@ -626,6 +720,7 @@ public sealed class InstallOrchestratorTests : IDisposable
                 AddEntry(zip, "MiManager.exe", "exe-content");
                 AddEntry(zip, "MiManager.dll", "dll-content");
                 AddEntry(zip, "MiManager.pri", "pri-content");
+                AddEntry(zip, "MiHardwareService.exe", "mmhp-content");
                 AddEntry(zip, "XiControl.Core.dll", "core-content");
                 AddEntry(zip, "App.xbf", "xbf-content");
                 for (int i = 0; i < extraFiles; i++)

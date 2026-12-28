@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "Teclado de acessibilidade",
   "ext.winsettings.keys.a11y.desc": "Definições do Windows · Teclas presas, teclas de filtragem e atalho de Imprimir Ecrã",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Definições do Windows · Procurar atualizações do SO, controladores e firmware"
+  "ext.winsettings.update.desc": "Definições do Windows · Procurar atualizações do SO, controladores e firmware",
+  "ext.osd.cards": "Cartões de estado centrados",
+  "ext.osd.cards.desc": "Mostrar teclas de bloqueio, microfone e botões de hardware como cartões centrados.",
+  "ext.osd.morepos": "Todas as 9 posições",
+  "ext.osd.monitor": "Ecrã de destino",
+  "ext.osd.monitor.active": "Ecrã ativo",
+  "ext.osd.monitor.primary": "Ecrã principal",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "Monitorizar teclados externos",
+  "ext.osd.extmic": "Monitorizar silenciamento do microfone",
+  "ext.osd.categories": "Categorias OSD",
+  "ext.osd.cat.levels": "Brilho, volume e retroiluminação",
+  "ext.osd.cat.toggles": "Botões de hardware",
+  "ext.osd.cat.modes": "Modos de desempenho",
+  "ext.osd.cat.power": "Energia e carregamento",
+  "ext.osd.cat.alerts": "Avisos e alertas",
+  "ext.osd.backlight.eco": "Modo Eco ativado"
 }

@@ -250,7 +250,7 @@ public sealed class Phase3ArchitectureTests
 
         shellSrc.Should().Contain("IdleReclamationTimer");
         shellSrc.Should().Contain("TimeSpan.FromSeconds(60)");
-        shellSrc.Should().Contain("_osd is null");
+        shellSrc.Should().Contain("_osdManager is null");
         shellSrc.Should().Contain("CloseForReclamation()");
         shellSrc.Should().Contain("ClearColorSourceCache()");
 

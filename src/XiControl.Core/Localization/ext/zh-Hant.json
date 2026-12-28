@@ -274,5 +274,21 @@
   "ext.winsettings.keys.a11y.title": "協助工具鍵盤",
   "ext.winsettings.keys.a11y.desc": "Windows 設定 · 相黏鍵、篩選鍵與 Print Screen 快速鍵",
   "ext.winsettings.update.title": "Windows Update",
-  "ext.winsettings.update.desc": "Windows 設定 · 檢查作業系統、驅動程式與韌體更新"
+  "ext.winsettings.update.desc": "Windows 設定 · 檢查作業系統、驅動程式與韌體更新",
+  "ext.osd.cards": "置中狀態卡片",
+  "ext.osd.cards.desc": "以醒目的置中卡片顯示鎖定鍵、麥克風與硬體開關。",
+  "ext.osd.morepos": "全部 9 個位置",
+  "ext.osd.monitor": "目標顯示器",
+  "ext.osd.monitor.active": "目前使用中的顯示器",
+  "ext.osd.monitor.primary": "主要顯示器",
+  "ext.osd.scrolllock": "Scroll Lock",
+  "ext.osd.extlocks": "偵測外接鍵盤",
+  "ext.osd.extmic": "偵測系統麥克風靜音",
+  "ext.osd.categories": "OSD 類別",
+  "ext.osd.cat.levels": "亮度、音量與背光",
+  "ext.osd.cat.toggles": "硬體開關",
+  "ext.osd.cat.modes": "效能模式",
+  "ext.osd.cat.power": "電源與充電",
+  "ext.osd.cat.alerts": "警告與提示",
+  "ext.osd.backlight.eco": "省電模式已開啟"
 }
