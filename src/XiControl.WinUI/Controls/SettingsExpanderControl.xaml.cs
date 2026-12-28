@@ -6,6 +6,7 @@ namespace XiControl.WinUI.Controls;
 
 public sealed partial class SettingsExpanderControl : UserControl
 {
+    private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush TransparentBrush = new(Microsoft.UI.Colors.Transparent);
     private bool _expanded;
 
     public SettingsExpanderControl(
@@ -42,9 +43,19 @@ public sealed partial class SettingsExpanderControl : UserControl
             HeaderRightPresenter.Content = Win11Ui.NormalizeRightControl(headerRight);
         }
 
+        int idx = 0;
         foreach (var child in children)
         {
+            // ItemsBorder already draws the 1px top divider beneath HeaderBar; suppress a duplicate border on item 0.
+            if (idx == 0)
+            {
+                if (child is SettingsCardControl firstCard)
+                    firstCard.SetTopDividerVisible(false);
+                else if (child is Border firstBorder)
+                    firstBorder.BorderThickness = new Thickness(0);
+            }
             ItemsPanel.Children.Add(child);
+            idx++;
         }
 
         SetExpanded(isExpanded);
@@ -72,7 +83,7 @@ public sealed partial class SettingsExpanderControl : UserControl
 
     private void OnHeaderPointerExited(object sender, PointerRoutedEventArgs e)
     {
-        HeaderBar.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        HeaderBar.Background = TransparentBrush;
     }
 
     private void OnHeaderTapped(object sender, TappedRoutedEventArgs e)

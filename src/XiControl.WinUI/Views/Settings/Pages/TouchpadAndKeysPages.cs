@@ -145,23 +145,9 @@ internal static class TouchpadAndKeysPages
             _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Modifier: chosen));
         };
 
-        var edgeSubBrush = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush");
-        TextBlock MakeSubHeader(string text, double topMargin)
-        {
-            var tb = new TextBlock
-            {
-                Text = text,
-                FontSize = 11.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Margin = new Thickness(40, topMargin, 16, 2),
-            };
-            if (edgeSubBrush is not null) tb.Foreground = edgeSubBrush;
-            return tb;
-        }
-
         var edgeChildren = new List<UIElement>
         {
-            MakeSubHeader(ForkLoc.T("ext.tp.edges.sub.behavior"), 10),
+            Win11Ui.ExpanderSubHeader(ForkLoc.T("ext.tp.edges.sub.behavior")),
             Win11Ui.ChildCard(
                 ForkLoc.T("ext.tp.edges.mod.title"),
                 ForkLoc.T("ext.tp.edges.mod.desc"),
@@ -193,7 +179,7 @@ internal static class TouchpadAndKeysPages
                 v => stepPresets.Contains(v) ? Loc.T($"settings.touchpad.edges.haptics.step.{v}") : Loc.T("settings.touchpad.edges.haptics.step.custom", v),
                 v => _ = ctx.Backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(EdgeHapticsMs: v)), clicking, () => suppressSync);
 
-            edgeChildren.Add(MakeSubHeader(ForkLoc.T("ext.tp.edges.sub.haptics"), 12));
+            edgeChildren.Add(Win11Ui.ExpanderSubHeader(ForkLoc.T("ext.tp.edges.sub.haptics")));
             edgeHapticsSwitch = Win11Ui.Switch(cfg.TouchpadEdgeHapticsEnabled, on =>
             {
                 bool active = on && ctx.Store.Current.Config.TouchpadEdgeSlidersEnabled;

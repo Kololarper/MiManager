@@ -58,7 +58,6 @@ internal static class PerfAndDisplayPages
         // Column header row
         var primaryTextBrush = Win11Ui.TryGetThemeBrush("TextFillColorPrimaryBrush");
         var secondaryTextBrush = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush");
-        var dividerBrush = Win11Ui.TryGetThemeBrush("DividerStrokeColorDefaultBrush");
 
         matrixGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var hdrMode = new TextBlock
@@ -150,13 +149,8 @@ internal static class PerfAndDisplayPages
             matrixGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             // Crisp 1px horizontal divider separating rows (matches SettingsExpander child dividers)
-            var divider = new Border
-            {
-                Height = 1,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(-16, 0, -16, 0),
-                Background = dividerBrush,
-            };
+            var divider = Win11Ui.RowDivider();
+            divider.Margin = new Thickness(-16, 0, -16, 0);
             Grid.SetRow(divider, rowIdx);
             Grid.SetColumn(divider, 0);
             Grid.SetColumnSpan(divider, 3);
@@ -247,14 +241,9 @@ internal static class PerfAndDisplayPages
         var matrixBorder = new Border
         {
             Padding = new Thickness(16, 12, 16, 10),
-            CornerRadius = new CornerRadius(4),
-            BorderThickness = new Thickness(1),
             Child = matrixGrid,
         };
-        if (Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out var cardBg) && cardBg is Microsoft.UI.Xaml.Media.Brush bgBrush)
-            matrixBorder.Background = bgBrush;
-        if (Application.Current.Resources.TryGetValue("CardStrokeColorDefaultBrush", out var cardStroke) && cardStroke is Microsoft.UI.Xaml.Media.Brush strokeBrush)
-            matrixBorder.BorderBrush = strokeBrush;
+        Win11Ui.ApplyStyle(matrixBorder, "SettingsPanelSurfaceStyle");
         if (perfOverridden || perfState != XiControl.SystemIntegration.FeatureSupportState.Supported)
             stack.Children.Add(Win11Ui.WithCapabilityIndicator(matrixBorder, perfState, "Performance mode control is not supported by this laptop's firmware.", perfOverridden));
         else
@@ -701,7 +690,7 @@ internal static class PerfAndDisplayPages
                     (forAc, pts) => _ = ctx.Backend.ExecuteAsync(new SetBrightnessCurveCommand(forAc, [.. pts.Select(BrightnessCurvePointDto.From)])),
                     isAcOnline: () => ctx.Store.Current.State.IsAcOnline);
 
-                var curvePanel = new StackPanel { Spacing = 8, Padding = new Thickness(40, 10, 16, 10) };
+                var curvePanel = new StackPanel { Spacing = 8 };
                 curvePanel.Children.Add(new TextBlock { Text = Loc.T("settings.bright.curve.group"), FontSize = 13.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 curvePanel.Children.Add(new SegmentedSwitchControl(
                     Loc.T("settings.bright.curve.ac"),
@@ -718,7 +707,7 @@ internal static class PerfAndDisplayPages
                 if (Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush") is Microsoft.UI.Xaml.Media.Brush curveHintBrush)
                     curveHintBlock.Foreground = curveHintBrush;
                 curvePanel.Children.Add(curveHintBlock);
-                autoChildren.Add(curvePanel);
+                autoChildren.Add(Win11Ui.InlineExpanderPanel(curvePanel));
 
                 var resetBtn = new Button { Content = Loc.T("settings.bright.curve.reset.btn") };
                 resetBtn.Click += (_, _) => _ = ctx.Backend.ExecuteAsync(new ResetBrightnessCurveCommand());

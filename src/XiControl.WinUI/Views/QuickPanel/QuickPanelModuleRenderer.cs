@@ -624,7 +624,7 @@ internal sealed class QuickPanelModuleRenderer
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(5),
-                Background = _palette.InactivePillBg,
+                Background = _palette.Transparent,
                 Child = FluentIcons.CreateRegularIcon(def.Icon, 13, _palette.PrimaryText),
             });
 

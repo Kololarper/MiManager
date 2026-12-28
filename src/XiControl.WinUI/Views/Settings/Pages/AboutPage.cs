@@ -427,7 +427,7 @@ internal static class AboutPage
 
     private static string AppVersion()
     {
-        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.11.2"; }
-        catch { return "0.11.2"; }
+        try { return FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion?.Split('+')[0] ?? "0.11.3"; }
+        catch { return "0.11.3"; }
     }
 }

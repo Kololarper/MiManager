@@ -77,16 +77,15 @@ internal static class HomePage
             }
             else
             {
-                heroImageHost.Content = new Border
+                var placeholder = new Border
                 {
                     Width = 104,
                     Height = 104,
                     CornerRadius = new CornerRadius(14),
-                    Background = Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush"),
-                    BorderBrush = Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush"),
-                    BorderThickness = new Thickness(1),
                     Child = FluentIcons.CreateRegularIcon(FluentRegularIcon.Laptop, 46),
                 };
+                Win11Ui.ApplyStyle(placeholder, "SettingsPanelSurfaceStyle");
+                heroImageHost.Content = placeholder;
             }
         }
         ApplyHeroVisual(device);

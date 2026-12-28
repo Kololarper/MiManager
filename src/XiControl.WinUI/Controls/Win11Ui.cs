@@ -66,6 +66,41 @@ public static class Win11Ui
     public static Brush? TryGetThemeBrush(string key) =>
         Application.Current?.Resources.TryGetValue(key, out var val) == true && val is Brush b ? b : null;
 
+    public static Style? TryGetStyle(string key) =>
+        Application.Current?.Resources.TryGetValue(key, out var val) == true && val is Style s ? s : null;
+
+    public static void ApplyStyle(FrameworkElement element, string key)
+    {
+        if (TryGetStyle(key) is Style style)
+            element.Style = style;
+    }
+
+    /// <summary>1px horizontal divider styled with <c>DividerStrokeColorDefaultBrush</c>.</summary>
+    public static Border RowDivider()
+    {
+        var border = new Border();
+        ApplyStyle(border, "SettingsRowDividerStyle");
+        return border;
+    }
+
+    /// <summary>Transparent inline group panel inside an expander, separated by a 1px top divider.</summary>
+    public static Border InlineExpanderPanel(UIElement child)
+    {
+        var border = new Border { Child = child };
+        ApplyStyle(border, "SettingsInlinePanelStyle");
+        return border;
+    }
+
+    /// <summary>Transparent category/group header inside an expander, separated by a 1px top divider.</summary>
+    public static Border ExpanderSubHeader(string text)
+    {
+        var tb = new TextBlock { Text = text };
+        ApplyStyle(tb, "SettingsExpanderSubHeaderTextStyle");
+        var border = new Border { Child = tb };
+        ApplyStyle(border, "SettingsExpanderSubHeaderBorderStyle");
+        return border;
+    }
+
     /// <summary>
     /// Ensures any <see cref="ToggleSwitch"/> placed in a Settings card or expander displays its
     /// localized On/Off text on the LEFT of the pill so the pill stays locked flush to the right edge.
@@ -215,7 +250,7 @@ public static class Win11Ui
         {
             Glyph = "\uE7BA",
             FontSize = 14,
-            Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xE0, 0xA8, 0x00)),
+            Foreground = TryGetThemeBrush("SystemFillColorCautionBrush"),
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTipService.SetToolTip(icon, ManualOverrideTooltip);
@@ -285,7 +320,7 @@ public static class Win11Ui
             {
                 Glyph = "\uE946",
                 FontSize = 14,
-                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x6B, 0x8B, 0xA4)),
+                Foreground = TryGetThemeBrush("TextFillColorSecondaryBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             ToolTipService.SetToolTip(infoIcon, "Hardware support could not be confirmed. This feature remains available.");

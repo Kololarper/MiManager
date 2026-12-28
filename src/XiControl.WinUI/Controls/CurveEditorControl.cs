@@ -80,10 +80,10 @@ public sealed class CurveEditorControl : UserControl
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Child = _canvas,
         };
+        Win11Ui.ApplyStyle(_container, "SettingsNestedFrameStyle");
         Content = _container;
 
         SizeChanged += (_, _) => Redraw();
@@ -383,20 +383,9 @@ public sealed class CurveEditorControl : UserControl
         _lastDrawnPointsVersion = _pointsVersion;
 
         bool dark = ActualTheme != ElementTheme.Light;
-        _container.Background = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(18, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(210, 255, 255, 255));
-        _container.BorderBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(30, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(28, 0, 0, 0));
-
         var plot = PlotRect();
-        var gridBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(35, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(26, 0, 0, 0));
-        var labelBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(185, 210, 210, 215)
-            : Windows.UI.Color.FromArgb(190, 75, 75, 82));
+        var gridBrush = Win11Ui.TryGetThemeBrush("DividerStrokeColorDefaultBrush");
+        var labelBrush = Win11Ui.TryGetThemeBrush("TextFillColorSecondaryBrush");
 
         var activeColor = _ac
             ? (dark ? Windows.UI.Color.FromArgb(255, 96, 205, 255) : Windows.UI.Color.FromArgb(255, 0, 103, 192))

@@ -84,13 +84,11 @@ internal static class DevUi
         var border = new Border
         {
             CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 2, 0, 6),
             Child = child,
         };
-        if (Win11Ui.TryGetThemeBrush("CardBackgroundFillColorDefaultBrush") is Brush bg) border.Background = bg;
-        if (Win11Ui.TryGetThemeBrush("CardStrokeColorDefaultBrush") is Brush stroke) border.BorderBrush = stroke;
+        Win11Ui.ApplyStyle(border, "SettingsPanelSurfaceStyle");
         return border;
     }
 
@@ -144,7 +142,7 @@ internal static class DevUi
     public static string AppVersion()
     {
         string? raw = typeof(DevUi).Assembly.GetName().Version?.ToString(3);
-        return string.IsNullOrWhiteSpace(raw) ? "0.11.2" : raw;
+        return string.IsNullOrWhiteSpace(raw) ? "0.11.3" : raw;
     }
 
     public static async Task<(bool Ok, string Detail, string? Error)> RunSingleProbeAsync(SettingsContext ctx, string key)

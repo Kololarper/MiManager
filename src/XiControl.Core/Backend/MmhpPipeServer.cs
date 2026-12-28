@@ -374,7 +374,7 @@ internal sealed class MmhpPipeServer : IAsyncDisposable, IDisposable
     }
 
     private static string GetServerVersion() =>
-        typeof(MmhpPipeServer).Assembly.GetName().Version?.ToString(3) ?? "0.11.2";
+        typeof(MmhpPipeServer).Assembly.GetName().Version?.ToString(3) ?? "0.11.3";
 
     /// <summary>
     /// Verifies that the connecting pipe client executable resides in the same installation directory

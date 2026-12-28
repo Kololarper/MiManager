@@ -49,10 +49,7 @@ public sealed partial class SettingsCardControl : UserControl
 
             if (isSubtleChild)
             {
-                CardButton.MinHeight = 52;
-                CardButton.Padding = new Thickness(40, 10, 16, 10);
-                CardButton.CornerRadius = new CornerRadius(0);
-                CardButton.BorderThickness = new Thickness(0, 1, 0, 0);
+                Win11Ui.ApplyStyle(CardButton, "SettingsChildButtonStyle");
             }
             return;
         }
@@ -83,10 +80,21 @@ public sealed partial class SettingsCardControl : UserControl
 
         if (isSubtleChild)
         {
-            CardRoot.MinHeight = 52;
-            CardRoot.Padding = new Thickness(40, 10, 16, 10);
-            CardRoot.CornerRadius = new CornerRadius(0);
-            CardRoot.BorderThickness = new Thickness(0, 1, 0, 0);
+            Win11Ui.ApplyStyle(CardRoot, "SettingsChildRowStyle");
+        }
+    }
+
+    public void SetTopDividerVisible(bool visible)
+    {
+        if (_onClick is not null)
+        {
+            if (visible) CardButton.ClearValue(Control.BorderThicknessProperty);
+            else CardButton.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            if (visible) CardRoot.ClearValue(Border.BorderThicknessProperty);
+            else CardRoot.BorderThickness = new Thickness(0);
         }
     }
 

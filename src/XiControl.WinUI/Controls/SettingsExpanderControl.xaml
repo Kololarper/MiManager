@@ -5,12 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     HorizontalAlignment="Stretch">
 
-    <Border
-        HorizontalAlignment="Stretch"
-        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        BorderThickness="1"
-        CornerRadius="4">
+    <Border Style="{StaticResource SettingsExpanderSurfaceStyle}">
 
         <StackPanel HorizontalAlignment="Stretch">
             <!-- Top Header Row (Full width, never collapses star column) -->
@@ -79,13 +74,10 @@
                 </Button>
             </Grid>
 
-            <!-- Collapsible Secondary Items Container (matches card surface color seamlessly) -->
+            <!-- Collapsible Secondary Items Container (strictly Transparent, 1px top DividerStrokeColorDefaultBrush) -->
             <Border
                 x:Name="ItemsBorder"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                BorderThickness="0,1,0,0"
-                CornerRadius="0,0,4,4"
+                Style="{StaticResource SettingsExpanderContentStyle}"
                 Visibility="Collapsed">
                 <StackPanel x:Name="ItemsPanel" HorizontalAlignment="Stretch" />
             </Border>

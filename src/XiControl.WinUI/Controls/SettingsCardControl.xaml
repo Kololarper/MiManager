@@ -6,16 +6,10 @@
     HorizontalAlignment="Stretch">
 
     <Grid HorizontalAlignment="Stretch">
-        <!-- Static SettingsCard surface -->
+        <!-- Static SettingsCard surface (style swapped to SettingsChildRowStyle when nested inside an expander) -->
         <Border
             x:Name="CardRoot"
-            MinHeight="64"
-            Padding="16,12,16,12"
-            HorizontalAlignment="Stretch"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="4">
+            Style="{StaticResource SettingsCardSurfaceStyle}">
 
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" VerticalAlignment="Center">
                 <FontIcon
@@ -55,18 +49,10 @@
             </Grid>
         </Border>
 
-        <!-- Native Clickable Navigation Card surface (gets full WinUI 3 hover / pressed / focus states) -->
+        <!-- Native Clickable Navigation Card surface (style swapped to SettingsChildButtonStyle when nested inside an expander) -->
         <Button
             x:Name="CardButton"
-            MinHeight="64"
-            Padding="16,12,16,12"
-            HorizontalAlignment="Stretch"
-            HorizontalContentAlignment="Stretch"
-            VerticalContentAlignment="Center"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="4"
+            Style="{StaticResource SettingsCardButtonSurfaceStyle}"
             Visibility="Collapsed"
             Click="OnCardButtonClick">
 

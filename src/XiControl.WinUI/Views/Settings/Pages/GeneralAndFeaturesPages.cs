@@ -597,7 +597,6 @@ internal static class GeneralAndFeaturesPages
         var sliderPanel = new StackPanel
         {
             Spacing = 6,
-            Padding = new Thickness(40, 14, 16, 14),
             Children = { sliderHeader, careSlider, careHintText },
         };
 
@@ -618,7 +617,7 @@ internal static class GeneralAndFeaturesPages
                 careState,
                 "Battery Care charge threshold is not supported by this laptop's firmware.",
                 careOverridden),
-            [sliderPanel],
+            [Win11Ui.InlineExpanderPanel(sliderPanel)],
             FluentRegularIcon.BatteryCheckmark,
             isExpanded: cfg.ChargeCareEnabled);
         stack.Children.Add(careExpander);

@@ -514,8 +514,8 @@ internal sealed class QuickPanelSubPages
     private void StyleHzChip(Button btn, bool active)
     {
         var fg = active ? _palette.AccentForeground : _palette.PrimaryText;
-        btn.Background = active ? _palette.Accent : _palette.InactivePillBg;
-        btn.BorderBrush = active ? _palette.AccentPillBorder : _palette.InactivePillBorder;
+        btn.Background = active ? _palette.Accent : _palette.Transparent;
+        btn.BorderBrush = active ? _palette.AccentPillBorder : _palette.SplitDivider;
         btn.Foreground = fg;
         if (btn.Content is TextBlock tb)
             tb.Foreground = fg;

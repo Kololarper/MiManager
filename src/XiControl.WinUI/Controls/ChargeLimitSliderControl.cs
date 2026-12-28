@@ -103,6 +103,7 @@ public sealed class ChargeLimitSliderControl : UserControl
             Height = _trackHeight,
             CornerRadius = new CornerRadius(_trackHeight / 2),
         };
+        Win11Ui.ApplyStyle(_trackBg, "ChargeLimitTrackBgStyle");
         Canvas.SetTop(_trackBg, _trackY - _trackHeight / 2);
         _canvas.Children.Add(_trackBg);
 
@@ -134,6 +135,7 @@ public sealed class ChargeLimitSliderControl : UserControl
                 StrokeThickness = 2,
                 IsHitTestVisible = false,
             };
+            Win11Ui.ApplyStyle(dot, "ChargeLimitInactiveDotStyle");
             Canvas.SetTop(dot, _trackY - _dotSize / 2);
             _canvas.Children.Add(dot);
 
@@ -162,6 +164,7 @@ public sealed class ChargeLimitSliderControl : UserControl
             RenderTransform = _thumbTranslate,
             IsHitTestVisible = false,
         };
+        Win11Ui.ApplyStyle(_thumb, "ChargeLimitThumbStyle");
         Canvas.SetTop(_thumb, _trackY - _thumbSize / 2);
         Canvas.SetLeft(_thumb, -_thumbSize / 2);
         _canvas.Children.Add(_thumb);
@@ -344,35 +347,17 @@ public sealed class ChargeLimitSliderControl : UserControl
     private void ApplyVisualColors()
     {
         bool dark = _resolveIsDark();
+        var targetTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        if (RequestedTheme != targetTheme)
+            RequestedTheme = targetTheme;
         var accent = ThemeService.GetWindowsAccentColor(dark);
-
         var accentBrush = new SolidColorBrush(accent);
-        var trackBgBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(68, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(52, 0, 0, 0));
-        var surfaceBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(255, 69, 69, 69)
-            : Windows.UI.Color.FromArgb(255, 255, 255, 255));
-        var thumbBorderBrush = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(55, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(40, 0, 0, 0));
-        var primaryText = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(255, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(255, 26, 26, 26));
-        var mutedText = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(165, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(165, 0, 0, 0));
-        var inactiveDotFill = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(255, 45, 45, 45)
-            : Windows.UI.Color.FromArgb(255, 245, 245, 245));
-        var inactiveDotStroke = new SolidColorBrush(dark
-            ? Windows.UI.Color.FromArgb(115, 255, 255, 255)
-            : Windows.UI.Color.FromArgb(95, 0, 0, 0));
 
-        _trackBg.Background = trackBgBrush;
         _trackFill.Background = accentBrush;
-        _thumb.Background = surfaceBrush;
-        _thumb.BorderBrush = _dragging || _hovered ? accentBrush : thumbBorderBrush;
+        if (_dragging || _hovered)
+            _thumb.BorderBrush = accentBrush;
+        else
+            _thumb.ClearValue(Border.BorderBrushProperty);
         _thumbInner.Fill = accentBrush;
 
         for (int i = 0; i < _stops.Count; i++)
@@ -383,7 +368,15 @@ public sealed class ChargeLimitSliderControl : UserControl
 
             label.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
             label.FontSize = isSelected ? _labelSelectedFontSize : _labelFontSize;
-            label.Foreground = isSelected ? accentBrush : (isPassed ? primaryText : mutedText);
+            if (isSelected)
+            {
+                label.Foreground = accentBrush;
+            }
+            else
+            {
+                label.ClearValue(TextBlock.ForegroundProperty);
+                Win11Ui.ApplyStyle(label, isPassed ? "ChargeLimitLabelPrimaryStyle" : "ChargeLimitLabelMutedStyle");
+            }
 
             if (isSelected)
             {
@@ -398,8 +391,8 @@ public sealed class ChargeLimitSliderControl : UserControl
             else
             {
                 dot.Opacity = 1;
-                dot.Fill = inactiveDotFill;
-                dot.Stroke = inactiveDotStroke;
+                dot.ClearValue(Microsoft.UI.Xaml.Shapes.Shape.FillProperty);
+                dot.ClearValue(Microsoft.UI.Xaml.Shapes.Shape.StrokeProperty);
             }
         }
     }
