@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "パフォーマンスモード",
   "ext.osd.cat.power": "電源と充電",
   "ext.osd.cat.alerts": "警告とアラート",
-  "ext.osd.backlight.eco": "エコモード中"
+  "ext.osd.backlight.eco": "エコモード中",
+  "ext.qp.mod.autobright": "自動明るさ調整",
+  "ext.qp.mod.traymetric": "トレイ指標",
+  "ext.qp.mod.batterycharger": "バッテリーと充電器",
+  "ext.qp.sub.travel.tip": "トラベル上限と通知",
+  "ext.qp.sub.es.tip": "電源とエコの同期",
+  "ext.qp.sub.owl.tip": "スリープ防止タイマー",
+  "ext.qp.sub.tp.tip": "ジェスチャーと触覚",
+  "ext.qp.sub.autobright.tip": "照度と学習設定",
+  "ext.qp.sub.tray.tip": "指標と更新間隔",
+  "ext.qp.owl.indef": "オフにするまで",
+  "ext.qp.owl.timer": "タイマー",
+  "ext.qp.owl.remaining": "残り {0} 分",
+  "ext.qp.bat.adapter": "アダプター",
+  "ext.qp.bat.weak": "低出力充電器",
+  "ext.qp.bat.health": "状態"
 }

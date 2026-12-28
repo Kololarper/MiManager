@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Modos de rendimiento",
   "ext.osd.cat.power": "Energía y carga",
   "ext.osd.cat.alerts": "Advertencias y alertas",
-  "ext.osd.backlight.eco": "Modo Eco activado"
+  "ext.osd.backlight.eco": "Modo Eco activado",
+  "ext.qp.mod.autobright": "Brillo automático",
+  "ext.qp.mod.traymetric": "Métrica en bandeja",
+  "ext.qp.mod.batterycharger": "Batería y cargador",
+  "ext.qp.sub.travel.tip": "Límite de viaje y alertas",
+  "ext.qp.sub.es.tip": "Sincronización Eco y energía",
+  "ext.qp.sub.owl.tip": "Temporizador de pantalla activa",
+  "ext.qp.sub.tp.tip": "Gestos y vibración",
+  "ext.qp.sub.autobright.tip": "Lux y aprendizaje",
+  "ext.qp.sub.tray.tip": "Métrica e intervalo",
+  "ext.qp.owl.indef": "Hasta desactivar",
+  "ext.qp.owl.timer": "Temporizador",
+  "ext.qp.owl.remaining": "Quedan {0} min",
+  "ext.qp.bat.adapter": "Cargador",
+  "ext.qp.bat.weak": "Cargador de baja potencia",
+  "ext.qp.bat.health": "Salud"
 }

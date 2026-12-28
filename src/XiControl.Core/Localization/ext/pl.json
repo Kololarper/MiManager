@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Tryby wydajności",
   "ext.osd.cat.power": "Zasilanie i ładowanie",
   "ext.osd.cat.alerts": "Ostrzeżenia i alerty",
-  "ext.osd.backlight.eco": "Tryb Eco włączony"
+  "ext.osd.backlight.eco": "Tryb Eco włączony",
+  "ext.qp.mod.autobright": "Auto-jasność",
+  "ext.qp.mod.traymetric": "Metryka w zasobniku",
+  "ext.qp.mod.batterycharger": "Bateria i ładowarka",
+  "ext.qp.sub.travel.tip": "Limit podróży i alerty",
+  "ext.qp.sub.es.tip": "Synchronizacja Eco i zasilania",
+  "ext.qp.sub.owl.tip": "Minutnik czuwania",
+  "ext.qp.sub.tp.tip": "Gesty i haptyka",
+  "ext.qp.sub.autobright.tip": "Luksy i uczenie",
+  "ext.qp.sub.tray.tip": "Metryka i interwał",
+  "ext.qp.owl.indef": "Do wyłączenia",
+  "ext.qp.owl.timer": "Minutnik",
+  "ext.qp.owl.remaining": "Pozostało {0} min",
+  "ext.qp.bat.adapter": "Zasilacz",
+  "ext.qp.bat.weak": "Słaba ładowarka",
+  "ext.qp.bat.health": "Kondycja"
 }

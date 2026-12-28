@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Performans modları",
   "ext.osd.cat.power": "Güç ve şarj",
   "ext.osd.cat.alerts": "Uyarılar ve bildirimler",
-  "ext.osd.backlight.eco": "Eco modu açık"
+  "ext.osd.backlight.eco": "Eco modu açık",
+  "ext.qp.mod.autobright": "Otomatik parlaklık",
+  "ext.qp.mod.traymetric": "Tepsi ölçümü",
+  "ext.qp.mod.batterycharger": "Pil ve şarj cihazı",
+  "ext.qp.sub.travel.tip": "Seyahat sınırı ve uyarılar",
+  "ext.qp.sub.es.tip": "Güç ve Eco eşitlemesi",
+  "ext.qp.sub.owl.tip": "Uyanık kalma zamanlayıcısı",
+  "ext.qp.sub.tp.tip": "Hareketler ve dokunsal geri bildirim",
+  "ext.qp.sub.autobright.tip": "Lüks ve öğrenme seçenekleri",
+  "ext.qp.sub.tray.tip": "Ölçüm ve aralık",
+  "ext.qp.owl.indef": "Kapatılana dek",
+  "ext.qp.owl.timer": "Zamanlayıcı",
+  "ext.qp.owl.remaining": "{0} dk kaldı",
+  "ext.qp.bat.adapter": "Adaptör",
+  "ext.qp.bat.weak": "Zayıf şarj cihazı",
+  "ext.qp.bat.health": "Sağlık"
 }

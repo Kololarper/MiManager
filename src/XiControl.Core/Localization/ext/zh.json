@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "性能模式",
   "ext.osd.cat.power": "电源与充电",
   "ext.osd.cat.alerts": "警告与提示",
-  "ext.osd.backlight.eco": "省电模式已开启"
+  "ext.osd.backlight.eco": "省电模式已开启",
+  "ext.qp.mod.autobright": "自动亮度",
+  "ext.qp.mod.traymetric": "托盘指标",
+  "ext.qp.mod.batterycharger": "电池与充电器",
+  "ext.qp.sub.travel.tip": "出行上限与提醒",
+  "ext.qp.sub.es.tip": "电源与省电同步",
+  "ext.qp.sub.owl.tip": "常亮计时器",
+  "ext.qp.sub.tp.tip": "手势与触觉反馈",
+  "ext.qp.sub.autobright.tip": "照度与学习选项",
+  "ext.qp.sub.tray.tip": "指标与刷新间隔",
+  "ext.qp.owl.indef": "直到关闭",
+  "ext.qp.owl.timer": "计时器",
+  "ext.qp.owl.remaining": "剩余 {0} 分钟",
+  "ext.qp.bat.adapter": "适配器",
+  "ext.qp.bat.weak": "充电器功率较低",
+  "ext.qp.bat.health": "健康度"
 }

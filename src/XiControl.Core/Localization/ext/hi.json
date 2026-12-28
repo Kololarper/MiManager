@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "परफ़ॉर्मेंस मोड",
   "ext.osd.cat.power": "पावर और चार्जिंग",
   "ext.osd.cat.alerts": "चेतावनियाँ और अलर्ट",
-  "ext.osd.backlight.eco": "इको मोड चालू"
+  "ext.osd.backlight.eco": "इको मोड चालू",
+  "ext.qp.mod.autobright": "ऑटो-ब्राइटनेस",
+  "ext.qp.mod.traymetric": "ट्रे मीट्रिक",
+  "ext.qp.mod.batterycharger": "बैटरी और चार्जर",
+  "ext.qp.sub.travel.tip": "यात्रा सीमा और अलर्ट",
+  "ext.qp.sub.es.tip": "पावर और इको सिंक",
+  "ext.qp.sub.owl.tip": "जागते रहने का टाइमर",
+  "ext.qp.sub.tp.tip": "जेस्चर और हैप्टिक्स",
+  "ext.qp.sub.autobright.tip": "लक्स और लर्निंग विकल्प",
+  "ext.qp.sub.tray.tip": "मीट्रिक और अंतराल",
+  "ext.qp.owl.indef": "बंद होने तक",
+  "ext.qp.owl.timer": "टाइमर",
+  "ext.qp.owl.remaining": "{0} मिनट शेष",
+  "ext.qp.bat.adapter": "एडेप्टर",
+  "ext.qp.bat.weak": "धीमा चार्जर",
+  "ext.qp.bat.health": "स्वास्थ्य"
 }

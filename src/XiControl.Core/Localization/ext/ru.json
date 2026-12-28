@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Режимы производительности",
   "ext.osd.cat.power": "Питание и зарядка",
   "ext.osd.cat.alerts": "Предупреждения и оповещения",
-  "ext.osd.backlight.eco": "Режим Эко включён"
+  "ext.osd.backlight.eco": "Режим Эко включён",
+  "ext.qp.mod.autobright": "Автояркость",
+  "ext.qp.mod.traymetric": "Показатель в трее",
+  "ext.qp.mod.batterycharger": "Батарея и зарядка",
+  "ext.qp.sub.travel.tip": "Лимит поездки и сигналы",
+  "ext.qp.sub.es.tip": "Синхр. питания и Эко",
+  "ext.qp.sub.owl.tip": "Таймер бодрствования",
+  "ext.qp.sub.tp.tip": "Жесты и тактильный отклик",
+  "ext.qp.sub.autobright.tip": "Люксы и обучение",
+  "ext.qp.sub.tray.tip": "Показатель и интервал",
+  "ext.qp.owl.indef": "До отключения",
+  "ext.qp.owl.timer": "Таймер",
+  "ext.qp.owl.remaining": "Осталось {0} мин",
+  "ext.qp.bat.adapter": "Адаптер",
+  "ext.qp.bat.weak": "Слабая зарядка",
+  "ext.qp.bat.health": "Износ/ёмкость"
 }

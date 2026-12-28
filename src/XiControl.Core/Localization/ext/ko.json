@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "성능 모드",
   "ext.osd.cat.power": "전원 및 충전",
   "ext.osd.cat.alerts": "경고 및 알림",
-  "ext.osd.backlight.eco": "절전 모드 켜짐"
+  "ext.osd.backlight.eco": "절전 모드 켜짐",
+  "ext.qp.mod.autobright": "자동 밝기",
+  "ext.qp.mod.traymetric": "트레이 지표",
+  "ext.qp.mod.batterycharger": "배터리 및 충전기",
+  "ext.qp.sub.travel.tip": "여행 한도 및 알림",
+  "ext.qp.sub.es.tip": "전원 및 절전 동기화",
+  "ext.qp.sub.owl.tip": "절전 방지 타이머",
+  "ext.qp.sub.tp.tip": "제스처 및 햅틱",
+  "ext.qp.sub.autobright.tip": "조도 및 학습 옵션",
+  "ext.qp.sub.tray.tip": "지표 및 갱신 간격",
+  "ext.qp.owl.indef": "끌 때까지",
+  "ext.qp.owl.timer": "타이머",
+  "ext.qp.owl.remaining": "{0}분 남음",
+  "ext.qp.bat.adapter": "어댑터",
+  "ext.qp.bat.weak": "저출력 충전기",
+  "ext.qp.bat.health": "수명"
 }

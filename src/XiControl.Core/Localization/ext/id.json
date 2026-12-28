@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Mode performa",
   "ext.osd.cat.power": "Daya & pengisian",
   "ext.osd.cat.alerts": "Peringatan & notifikasi",
-  "ext.osd.backlight.eco": "Mode Eco aktif"
+  "ext.osd.backlight.eco": "Mode Eco aktif",
+  "ext.qp.mod.autobright": "Kecerahan Otomatis",
+  "ext.qp.mod.traymetric": "Metrik Baki",
+  "ext.qp.mod.batterycharger": "Baterai & Pengisi Daya",
+  "ext.qp.sub.travel.tip": "Batas perjalanan & peringatan",
+  "ext.qp.sub.es.tip": "Sinkronisasi daya & Eco",
+  "ext.qp.sub.owl.tip": "Timer tetap aktif",
+  "ext.qp.sub.tp.tip": "Gestur & haptik",
+  "ext.qp.sub.autobright.tip": "Opsi lux & pembelajaran",
+  "ext.qp.sub.tray.tip": "Metrik & interval",
+  "ext.qp.owl.indef": "Sampai dimatikan",
+  "ext.qp.owl.timer": "Timer",
+  "ext.qp.owl.remaining": "Sisa {0} mnt",
+  "ext.qp.bat.adapter": "Adaptor",
+  "ext.qp.bat.weak": "Pengisi daya lemah",
+  "ext.qp.bat.health": "Kesehatan"
 }

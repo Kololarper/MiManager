@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Performance modes",
   "ext.osd.cat.power": "Power & charging",
   "ext.osd.cat.alerts": "Warnings & alerts",
-  "ext.osd.backlight.eco": "Eco mode on"
+  "ext.osd.backlight.eco": "Eco mode on",
+  "ext.qp.mod.autobright": "Auto-Brightness",
+  "ext.qp.mod.traymetric": "Tray Metric",
+  "ext.qp.mod.batterycharger": "Battery & Charger",
+  "ext.qp.sub.travel.tip": "Travel limit & alerts",
+  "ext.qp.sub.es.tip": "Power & Eco sync",
+  "ext.qp.sub.owl.tip": "Keep-awake timer",
+  "ext.qp.sub.tp.tip": "Gestures & haptics",
+  "ext.qp.sub.autobright.tip": "Lux & learning options",
+  "ext.qp.sub.tray.tip": "Metric & interval",
+  "ext.qp.owl.indef": "Until off",
+  "ext.qp.owl.timer": "Timer",
+  "ext.qp.owl.remaining": "{0} min left",
+  "ext.qp.bat.adapter": "Adapter",
+  "ext.qp.bat.weak": "Weak charger",
+  "ext.qp.bat.health": "Health"
 }

@@ -5,6 +5,7 @@ using XiControl.Extensions;
 using XiControl.Host;
 using XiControl.Localization;
 using XiControl.Services;
+using XiControl.SystemIntegration;
 using XiControl.WinUI.Helpers;
 using XiControl.WinUI.Services;
 using XiControl.Wmi;
@@ -29,6 +30,8 @@ internal sealed class QuickPanelViewModel : IDisposable
     private bool _refreshRequested;
     private IDisposable? _telemetrySub;
     private IDisposable? _volumeWatch;
+    private System.Threading.Timer? _awakeTimer;
+    private int _awakeTimerSeq;
     private int _telemetrySubSeq;
     private long _lastBrightnessWriteTick;
     private long _lastVolumeWriteTick;
@@ -44,6 +47,12 @@ internal sealed class QuickPanelViewModel : IDisposable
 
     public PerfMode? CurrentMode { get; private set; }
     public int AdapterWatts { get; private set; }
+    public int? BatteryHealthPercent { get; private set; }
+    public int? AwakeTimerMinutes { get; private set; }
+    public DateTimeOffset? AwakeExpiresAt { get; private set; }
+    public int? AwakeRemainingMinutes => AwakeExpiresAt is DateTimeOffset exp
+        ? Math.Max(1, (int)Math.Ceiling((exp - DateTimeOffset.UtcNow).TotalMinutes))
+        : null;
     public bool EnergySaverOn { get; private set; }
     public bool TouchpadAvailable { get; private set; }
     public bool TouchpadOn { get; private set; }
@@ -57,7 +66,6 @@ internal sealed class QuickPanelViewModel : IDisposable
     public float CpuPercent { get; private set; } = float.NaN;
     public float RamPercent { get; private set; } = float.NaN;
     public float TempCelsius { get; private set; } = float.NaN;
-    public bool CarePickerExpanded { get; set; }
 
     public QuickPanelViewModel(
         IHardwareBackend backend,
@@ -129,7 +137,7 @@ internal sealed class QuickPanelViewModel : IDisposable
         var qsProv = qsResult?.ResolveActive(prefs.QuickShareProvider)?.Provider ?? QuickShareProvider.None;
         bool qsBoth = qsResult?.HasBoth == true;
         var modesKey = string.Join(",", snap.State.VisiblePerfModes.Select(m => (int)m));
-        return $"{isDark}|{Loc.Current}|{CarePickerExpanded}|{TouchpadAvailable}|{TouchscreenAvailable}|{Brightness.HasValue}|{Volume.HasValue}|{snap.Config.RefreshRateFeatureEnabled}|{snap.Config.OwlFeatureEnabled}|{prefs.QuickShareTileVisible}|{qsProv}|{qsBoth}|{modesKey}|{string.Join(",", enabled)}";
+        return $"{isDark}|{Loc.Current}|{TouchpadAvailable}|{TouchscreenAvailable}|{snap.Capabilities.HasAmbientLightSensor}|{Brightness.HasValue}|{Volume.HasValue}|{snap.Config.RefreshRateFeatureEnabled}|{snap.Config.OwlFeatureEnabled}|{prefs.QuickShareTileVisible}|{qsProv}|{qsBoth}|{modesKey}|{string.Join(",", enabled)}";
     }
 
     public List<string> GetEnabledModuleIds() => QuickSettingsModules.GetEnabledIds(_uiPrefs.Current);
@@ -213,9 +221,100 @@ internal sealed class QuickPanelViewModel : IDisposable
     public void ToggleAutoRefreshRate() =>
         _ = _backend.ExecuteAsync(new SetAutoRefreshRateCommand(!_store.Current.Config.AutoRefreshRateEnabled));
 
-    public void ToggleAwake() => _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+    public void ToggleHoldRefreshRate() =>
+        _ = _backend.ExecuteAsync(new SetHoldRefreshRateCommand(!_store.Current.Config.HoldRefreshRate));
+
+    public void ToggleAwake()
+    {
+        if (_store.Current.Config.AwakeActive)
+            ClearAwakeTimer();
+        _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+    }
+
+    public void SetAwakeTimerMinutes(int? minutes)
+    {
+        ClearAwakeTimer();
+        if (minutes is int m && m > 0)
+        {
+            int seq = Volatile.Read(ref _awakeTimerSeq);
+            AwakeTimerMinutes = m;
+            AwakeExpiresAt = DateTimeOffset.UtcNow.AddMinutes(m);
+            if (!_store.Current.Config.AwakeActive)
+                _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+
+            _awakeTimer = new System.Threading.Timer(_ =>
+            {
+                if (_disposed || Volatile.Read(ref _awakeTimerSeq) != seq) return;
+                if (_store.Current.Config.AwakeActive)
+                    _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+                _dispatcher.TryEnqueue(() =>
+                {
+                    if (_disposed || Volatile.Read(ref _awakeTimerSeq) != seq) return;
+                    ClearAwakeTimer();
+                    StateChanged?.Invoke();
+                });
+            }, null, TimeSpan.FromMinutes(m), Timeout.InfiniteTimeSpan);
+        }
+        else if (!_store.Current.Config.AwakeActive)
+        {
+            _ = _backend.ExecuteAsync(new ToggleAwakeCommand());
+        }
+        StateChanged?.Invoke();
+    }
+
+    private void ClearAwakeTimer()
+    {
+        Interlocked.Increment(ref _awakeTimerSeq);
+        AwakeTimerMinutes = null;
+        AwakeExpiresAt = null;
+        var timer = Interlocked.Exchange(ref _awakeTimer, null);
+        timer?.Dispose();
+    }
+
+    public void SetTravelLimit(int percent) =>
+        _ = _backend.ExecuteAsync(new SetTravelLimitCommand(percent));
+
+    public void SetTravelOptions(bool? travelSound = null, bool? travelLockSound = null, bool? travelLockToast = null) =>
+        _ = _backend.ExecuteAsync(new SetTravelOptionsCommand(
+            TravelSound: travelSound,
+            TravelLockSound: travelLockSound,
+            TravelLockToast: travelLockToast));
+
+    public void SetEnergySaverEcoSync(bool on) =>
+        _ = _backend.ExecuteAsync(new SetEnergySaverEcoSyncCommand(on));
+
+    public void SetWindowsPowerModeSync(bool on) =>
+        _ = _backend.ExecuteAsync(new SetWindowsPowerModeSyncCommand(on));
+
     public void ToggleTouchpad() => _ = _backend.ExecuteAsync(new ToggleTouchpadCommand());
     public void ToggleTouchscreen() => _ = _backend.ExecuteAsync(new ToggleTouchscreenCommand());
+
+    public void SetTouchpadEdgeSliders(bool on) =>
+        _ = _backend.ExecuteAsync(new SetTouchpadEdgeSlidersCommand(Enabled: on));
+
+    public void SetTouchpadDeadZone(bool? enabled = null, int? sizeMm = null) =>
+        _ = _backend.ExecuteAsync(new SetTouchpadDeadZoneCommand(Enabled: enabled, SizeMm: sizeMm));
+
+    public void SetTouchpadHaptics(HapticsVibration? vibration = null, int? pressure = null) =>
+        _ = _backend.ExecuteAsync(new SetTouchpadHapticsCommand(Vibration: vibration, Pressure: pressure));
+
+    public void ToggleAutoBrightness() =>
+        _ = _backend.ExecuteAsync(new SetAutoBrightnessCommand(!_store.Current.Config.AutoBrightnessEnabled));
+
+    public void SetAutoBrightnessLearning(bool on) =>
+        _ = _backend.ExecuteAsync(new SetAutoBrightnessOptionsCommand(Learning: on));
+
+    public void SetAutoBrightnessRevertMode(string? mode) =>
+        _ = _backend.ExecuteAsync(new SetAutoBrightnessOptionsCommand(RevertMode: mode, UpdateRevertMode: true));
+
+    public IDisposable SubscribeAmbientLux(string owner, Action<float> onLux) =>
+        _backend.SubscribeAmbientLux(owner, onLux);
+
+    public void ToggleTrayMetric() =>
+        _ = _backend.ExecuteAsync(new SetTrayMetricPreferencesCommand(Enabled: !_store.Current.Config.TrayMetricEnabled));
+
+    public void SetTrayMetricPreferences(bool? enabled = null, string? kind = null, int? periodSec = null) =>
+        _ = _backend.ExecuteAsync(new SetTrayMetricPreferencesCommand(Enabled: enabled, Kind: kind, PeriodSec: periodSec));
 
     public void ToggleFiveFingerPinch() =>
         _ = _backend.ExecuteAsync(new SetFiveFingerPinchCommand(!_store.Current.Config.FiveFingerPinchScreenshot));
@@ -278,6 +377,8 @@ internal sealed class QuickPanelViewModel : IDisposable
         TouchpadOn = st.IsTouchpadEnabled == true;
         TouchscreenAvailable = cfg.TouchscreenFeatureEnabled && caps.HasTouchscreenToggle;
         TouchscreenOn = st.IsTouchscreenEnabled == true;
+        if (!cfg.AwakeActive && AwakeExpiresAt is not null)
+            ClearAwakeTimer();
         if (st.ScreenBrightnessPercent is int bri &&
             Environment.TickCount64 - Interlocked.Read(ref _lastBrightnessWriteTick) >= 350)
         {
@@ -287,8 +388,10 @@ internal sealed class QuickPanelViewModel : IDisposable
 
     private void SyncLiveTelemetrySubscription()
     {
+        var enabled = QuickSettingsModules.GetEnabledIds(_uiPrefs.Current);
         bool shouldSubscribe = _isOpen && !_editMode && !_disposed &&
-            QuickSettingsModules.GetEnabledIds(_uiPrefs.Current).Contains("live_stats", StringComparer.OrdinalIgnoreCase);
+            (enabled.Contains("live_stats", StringComparer.OrdinalIgnoreCase)
+             || enabled.Contains("battery_charger", StringComparer.OrdinalIgnoreCase));
 
         if (!shouldSubscribe)
         {
@@ -360,8 +463,21 @@ internal sealed class QuickPanelViewModel : IDisposable
                     int? bri = cur.State.ScreenBrightnessPercent;
                     var (vol, muted) = MasterAudioHelper.Read();
 
+                    var enabledIds = QuickSettingsModules.GetEnabledIds(_uiPrefs.Current);
                     bool readLiveStats = _isOpen && !_editMode && !_disposed &&
-                        QuickSettingsModules.GetEnabledIds(_uiPrefs.Current).Contains("live_stats", StringComparer.OrdinalIgnoreCase);
+                        (enabledIds.Contains("live_stats", StringComparer.OrdinalIgnoreCase)
+                         || enabledIds.Contains("battery_charger", StringComparer.OrdinalIgnoreCase));
+                    bool readBatteryHealth = enabledIds.Contains("battery_charger", StringComparer.OrdinalIgnoreCase);
+                    int? healthPct = BatteryHealthPercent;
+                    if (readBatteryHealth && !healthPct.HasValue)
+                    {
+                        try
+                        {
+                            var bat = await _backend.GetBatteryHealthAsync().ConfigureAwait(false);
+                            healthPct = bat.HealthPercent;
+                        }
+                        catch { /* best effort */ }
+                    }
                     float pW = float.NaN, cPct = float.NaN, rPct = float.NaN, tC = float.NaN;
                     if (readLiveStats)
                     {
@@ -372,7 +488,7 @@ internal sealed class QuickPanelViewModel : IDisposable
                         tC = latest.TempCelsius;
                     }
 
-                    return (mode, watts, esOn, tpAvail, tpOn, tsAvail, tsOn, quickShare, bri, vol, muted, readLiveStats, pW, cPct, rPct, tC);
+                    return (mode, watts, esOn, tpAvail, tpOn, tsAvail, tsOn, quickShare, bri, vol, muted, readLiveStats, pW, cPct, rPct, tC, healthPct);
                 }).ConfigureAwait(false);
 
                 var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -384,6 +500,8 @@ internal sealed class QuickPanelViewModel : IDisposable
 
                         CurrentMode = snap.mode;
                         AdapterWatts = snap.watts;
+                        if (snap.healthPct.HasValue)
+                            BatteryHealthPercent = snap.healthPct;
                         EnergySaverOn = snap.esOn;
                         TouchpadAvailable = snap.tpAvail;
                         TouchpadOn = snap.tpOn;
@@ -443,6 +561,7 @@ internal sealed class QuickPanelViewModel : IDisposable
         _uiPrefs.Changed -= OnUiPrefsChanged;
         _volumeWatch?.Dispose();
         _volumeWatch = null;
+        ClearAwakeTimer();
         Interlocked.Increment(ref _telemetrySubSeq);
         _telemetrySub?.Dispose();
         _telemetrySub = null;

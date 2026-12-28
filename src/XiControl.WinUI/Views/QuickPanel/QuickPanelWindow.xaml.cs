@@ -44,6 +44,7 @@ public sealed partial class QuickPanelWindow : Window
     private bool _isClosing;
     private volatile bool _editMode;
     private string? _activeSubPageId;
+    private string? _subPageOriginModuleId;
     private volatile bool _allowClose;
     private int _animSeq;
     private int _layerSeq;
@@ -90,6 +91,11 @@ public sealed partial class QuickPanelWindow : Window
         _editReorder = CreateReorderController(isNormalMode: false);
         _normalReorder = CreateReorderController(isNormalMode: true);
 
+        _subPages = new QuickPanelSubPages(
+            _palette, _vm, DispatcherQueue,
+            openSettingsRoute: route => { HideFlyout(); _navigator.OpenSettings(route); },
+            hideAndLaunchQuickShare: () => { HideFlyout(); _vm.LaunchQuickShareOrDownload(); });
+
         _renderer = new QuickPanelModuleRenderer(
             _palette, _vm,
             isEditMode: () => _editMode,
@@ -97,14 +103,10 @@ public sealed partial class QuickPanelWindow : Window
             shouldSuppressTileClick: () => _normalReorder.WasRecentDrag(280),
             hideFlyoutForExternalLaunch: HideFlyout,
             onOpenMonitor: () => { HideFlyout(); _navigator.ToggleMonitor(); },
+            onOpenSettingsRoute: route => { HideFlyout(); _navigator.OpenSettings(route); },
             onOpenSubPage: OpenSubPage,
-            onNormalLayoutToggleChanged: () => { BuildNormalLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true); },
+            isSubPageAvailable: subId => _subPages.IsAvailable(subId, _vm),
             onEditLayoutMutated: () => { _normalLayerDirty = true; BuildEditLayerUi(); SyncSizeAndRestPlacement(smoothMorph: true); });
-
-        _subPages = new QuickPanelSubPages(
-            _palette, _vm, DispatcherQueue,
-            openSettingsRoute: route => { HideFlyout(); _navigator.OpenSettings(route); },
-            hideAndLaunchQuickShare: () => { HideFlyout(); _vm.LaunchQuickShareOrDownload(); });
 
         _palette.EnsureUpdated(store.Current.Config.FlyoutTheme, force: true);
         _acrylic = new FluentAcrylicController(this, _palette.IsDark);
@@ -138,6 +140,8 @@ public sealed partial class QuickPanelWindow : Window
         _normalReorder.Cancel();
         _editMode = false;
         _activeSubPageId = null;
+        _subPageOriginModuleId = null;
+        _subPages.ClearActive(SubPageHost);
 
         QuickPanelShellHelper.ResetLayerInstant(NormalScroller, visible: true);
         QuickPanelShellHelper.ResetLayerInstant(SubPageLayerRoot, visible: false);
@@ -207,6 +211,8 @@ public sealed partial class QuickPanelWindow : Window
         _isOpen = false;
         _editMode = false;
         _activeSubPageId = null;
+        _subPageOriginModuleId = null;
+        _subPages.ClearActive(SubPageHost);
         _vm.SetSurfaceState(isOpen: false, editMode: false);
         _isClosing = true;
         _pendingLayoutRebuild = false;
@@ -247,11 +253,8 @@ public sealed partial class QuickPanelWindow : Window
             _normalLayerDirty = true;
             if (_editMode)
                 BuildEditLayerUi();
-            else if (_activeSubPageId is { } subId)
-            {
-                SubPageTitle.Foreground = _palette.PrimaryText;
-                _subPages.Build(subId, SubPageHost);
-            }
+            else if (_activeSubPageId is not null)
+                SyncActiveSubPage(forceRebuild: true, preserveScroll: true);
             else
                 BuildNormalLayerUi();
         }
@@ -260,11 +263,9 @@ public sealed partial class QuickPanelWindow : Window
     public void RefreshUi()
     {
         if (!_isOpen || _editMode) return;
-        if (_activeSubPageId is { } activeSub)
+        if (_activeSubPageId is not null)
         {
-            SubPageTitle.Text = _subPages.GetTitle(activeSub);
-            _subPages.UpdateInPlace();
-            UpdateFooterStatus();
+            SyncActiveSubPage(forceRebuild: false, preserveScroll: true);
         }
         else if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty)
         {
@@ -284,7 +285,7 @@ public sealed partial class QuickPanelWindow : Window
         if (_editMode)
             BuildEditLayerUi();
         else if (_activeSubPageId is not null)
-            _subPages.UpdateInPlace();
+            SyncActiveSubPage(forceRebuild: false, preserveScroll: true);
         else
             BuildNormalLayerUi();
         SyncSizeAndRestPlacement(smoothMorph: false);
@@ -296,6 +297,8 @@ public sealed partial class QuickPanelWindow : Window
         _isOpen = false;
         _editMode = false;
         _activeSubPageId = null;
+        _subPageOriginModuleId = null;
+        _subPages.ClearActive(SubPageHost);
         _vm.StateChanged -= OnViewModelStateChanged;
         _vm.LiveStatsUpdated -= OnLiveStatsUpdated;
         _editReorder.Cancel();
@@ -343,13 +346,7 @@ public sealed partial class QuickPanelWindow : Window
         if (_allowClose || !_isOpen || _editMode) return;
         if (_activeSubPageId is not null)
         {
-            if (_activeSubPageId == QuickSettingsModules.SubPageRefreshRate && !_vm.Snapshot.Config.RefreshRateFeatureEnabled)
-            {
-                CloseSubPage();
-                return;
-            }
-            _subPages.UpdateInPlace();
-            UpdateFooterStatus();
+            SyncActiveSubPage(forceRebuild: false, preserveScroll: true);
             return;
         }
         if (_builtLayoutKey == _vm.ComputeLayoutKey(_palette.IsDark) && !_normalLayerDirty) { UpdateControlsInPlace(); }
@@ -492,20 +489,25 @@ public sealed partial class QuickPanelWindow : Window
         AutomationProperties.SetName(BatteryFooterButton, tip);
     }
 
-    private void OpenSubPage(string subPageId)
+    private void SyncActiveSubPage(bool forceRebuild, bool preserveScroll)
     {
-        if (_editMode || _activeSubPageId == subPageId) return;
+        if (_activeSubPageId is not { } subId) return;
+        int seq = _layerSeq;
+        bool ok = QuickPanelShellHelper.SyncActiveSubPage(
+            subId, _subPages, _vm, _palette, SubPageTitle, SubPageBackButton, SubPageScroller, SubPageHost,
+            forceRebuild, preserveScroll, () => seq == _layerSeq && _activeSubPageId == subId, UpdateFooterStatus);
+        if (!ok) CloseSubPage(restoreFocus: true);
+    }
+
+    private void OpenSubPage(string subPageId, string? originModuleId = null)
+    {
+        if (_editMode || _activeSubPageId == subPageId || !_subPages.IsAvailable(subPageId, _vm)) return;
         _normalReorder.Cancel();
         _activeSubPageId = subPageId;
+        _subPageOriginModuleId = originModuleId;
         int seq = ++_layerSeq;
-
-        SubPageTitle.Text = _subPages.GetTitle(subPageId);
-        SubPageTitle.Foreground = _palette.PrimaryText;
-        string backTip = ForkLoc.T("ext.nav.back");
-        ToolTipService.SetToolTip(SubPageBackButton, backTip);
-        AutomationProperties.SetName(SubPageBackButton, backTip);
-        _subPages.Build(subPageId, SubPageHost);
-
+        QuickPanelShellHelper.UpdateSubPageChrome(SubPageTitle, SubPageBackButton, _subPages.GetTitle(subPageId, _vm), _palette.PrimaryText);
+        if (!_subPages.Build(subPageId, SubPageHost)) { _activeSubPageId = null; _subPageOriginModuleId = null; return; }
         SubPageScroller.ChangeView(null, 0, null, disableAnimation: true);
         // Keep HWND height identical to Normal view so FooterBar never shifts on sub-page transitions.
         QuickPanelShellHelper.CrossSlideLayers(
@@ -514,20 +516,20 @@ public sealed partial class QuickPanelWindow : Window
             onIncomingReady: () => SubPageBackButton.Focus(FocusState.Programmatic));
     }
 
-    private void CloseSubPage()
+    private void CloseSubPage(bool restoreFocus = true)
     {
         if (_activeSubPageId is null) return;
+        string? originId = _subPageOriginModuleId;
         _activeSubPageId = null;
+        _subPageOriginModuleId = null;
+        _subPages.ClearActive();
         int seq = ++_layerSeq;
-
-        if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark))
-            BuildNormalLayerUi();
-        else
-            UpdateControlsInPlace();
-
+        if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark)) BuildNormalLayerUi();
+        else UpdateControlsInPlace();
         QuickPanelShellHelper.CrossSlideLayers(
             SubPageLayerRoot, NormalScroller, -QuickPanelMotion.SubPageSlideDip, QuickPanelMotion.SubPageDurationMs,
-            isStillCurrent: () => seq == _layerSeq && _activeSubPageId is null && !_editMode);
+            isStillCurrent: () => seq == _layerSeq && _activeSubPageId is null && !_editMode,
+            onIncomingReady: () => { if (restoreFocus && !string.IsNullOrEmpty(originId)) _renderer.FocusModule(originId, preferChevron: true); });
     }
 
     private void SyncSizeAndRestPlacement(bool smoothMorph)
@@ -634,21 +636,26 @@ public sealed partial class QuickPanelWindow : Window
     {
         if (_editMode == enable) return;
         int seq = ++_layerSeq;
+        bool wasOnSubPage = _activeSubPageId is not null;
+        UIElement outgoing = wasOnSubPage ? SubPageLayerRoot : NormalScroller;
         _activeSubPageId = null;
-        QuickPanelShellHelper.ResetLayerInstant(SubPageLayerRoot, visible: false);
+        _subPageOriginModuleId = null;
 
         if (enable)
         {
             _normalReorder.Cancel(); _editMode = true; _pendingLayoutRebuild = false;
-            UpdateEditButtonVisual(); _vm.SetSurfaceState(_isOpen, editMode: true);
-            BuildEditLayerUi();
+            UpdateEditButtonVisual(); _vm.SetSurfaceState(_isOpen, editMode: true); BuildEditLayerUi();
+            // Keep the unused background layer hidden so entering Edit from a sub-page never flashes NormalScroller.
+            QuickPanelShellHelper.ResetLayerInstant(wasOnSubPage ? NormalScroller : SubPageLayerRoot, visible: false);
             QuickPanelShellHelper.FadeSwitchLayers(
-                NormalScroller, EditLayerRoot,
-                () => { EditScroller.ChangeView(null, 0, null, disableAnimation: true); MorphToHeightAnchored(MeasureEditHeightDip()); },
+                outgoing, EditLayerRoot,
+                () => { if (wasOnSubPage) _subPages.ClearActive(SubPageHost); EditScroller.ChangeView(null, 0, null, disableAnimation: true); MorphToHeightAnchored(MeasureEditHeightDip()); },
                 () => seq == _layerSeq && _isOpen && _editMode);
         }
         else
         {
+            _subPages.ClearActive(SubPageHost);
+            QuickPanelShellHelper.ResetLayerInstant(SubPageLayerRoot, visible: false);
             _editReorder.Cancel(); _renderer.InvalidateEditPendingAnimations(); _editMode = false; _pendingLayoutRebuild = false;
             UpdateEditButtonVisual(); _vm.SetSurfaceState(_isOpen, editMode: false);
             if (_normalLayerDirty || _builtLayoutKey != _vm.ComputeLayoutKey(_palette.IsDark)) BuildNormalLayerUi();

@@ -170,6 +170,50 @@ internal static class QuickPanelShellHelper
         return renderer.FocusModule(ids[targetIdx]);
     }
 
+    public static void UpdateSubPageChrome(
+        Microsoft.UI.Xaml.Controls.TextBlock titleText,
+        Microsoft.UI.Xaml.Controls.Button backButton,
+        string title,
+        Microsoft.UI.Xaml.Media.Brush foreground)
+    {
+        titleText.Text = title;
+        titleText.Foreground = foreground;
+        string backTip = XiControl.Extensions.ForkLoc.T("ext.nav.back");
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(backButton, backTip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backButton, backTip);
+    }
+
+    public static bool SyncActiveSubPage(
+        string subPageId,
+        SubPages.QuickPanelSubPages subPages,
+        QuickPanelViewModel vm,
+        QuickPanelPalette palette,
+        Microsoft.UI.Xaml.Controls.TextBlock titleText,
+        Microsoft.UI.Xaml.Controls.Button backButton,
+        Microsoft.UI.Xaml.Controls.ScrollViewer scroller,
+        Microsoft.UI.Xaml.Controls.StackPanel host,
+        bool forceRebuild,
+        bool preserveScroll,
+        Func<bool> isStillCurrent,
+        Action updateFooter)
+    {
+        double oldOffset = preserveScroll ? scroller.VerticalOffset : 0;
+        UpdateSubPageChrome(titleText, backButton, subPages.GetTitle(subPageId, vm), palette.PrimaryText);
+        var result = subPages.SyncActive(host, forceRebuild);
+        if (result == SubPages.QuickSubPageSyncResult.ClosedUnavailable)
+            return false;
+        if (result == SubPages.QuickSubPageSyncResult.Rebuilt && preserveScroll && oldOffset > 0)
+        {
+            scroller.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (isStillCurrent())
+                    scroller.ChangeView(null, oldOffset, null, disableAnimation: true);
+            });
+        }
+        updateFooter();
+        return true;
+    }
+
     private static int DeltaForArrow(VirtualKey key) => key switch
     {
         VirtualKey.Left => -1,

@@ -16,10 +16,10 @@ using XiControl.Wmi;
 namespace XiControl.WinUI.Views.QuickPanel;
 
 /// <summary>
-/// Builds and updates all 14 Quick Settings modules using reusable Fluent controls
+/// Builds and updates all 16 Quick Settings modules using reusable Fluent controls
 /// (<see cref="QuickTileControl"/>, <see cref="QuickSplitTileControl"/>, <see cref="QuickSliderControl"/>),
-/// animated sliding Performance Mode selector, compact <see cref="ChargeLimitSliderControl"/>,
-/// clickable tabular live telemetry widget, normal-mode long-press drag targets, and Edit-mode drawer.
+/// animated sliding Performance Mode selector,
+/// clickable tabular live telemetry &amp; Battery/PD Charger widgets, normal-mode long-press drag targets, and Edit-mode drawer.
 /// </summary>
 internal sealed class QuickPanelModuleRenderer
 {
@@ -40,8 +40,9 @@ internal sealed class QuickPanelModuleRenderer
     private readonly Func<bool> _shouldSuppressTileClick;
     private readonly Action _hideFlyoutForExternalLaunch;
     private readonly Action _onOpenMonitor;
-    private readonly Action<string> _onOpenSubPage;
-    private readonly Action _onNormalLayoutToggleChanged;
+    private readonly Action<string> _onOpenSettingsRoute;
+    private readonly Action<string, string> _onOpenSubPage;
+    private readonly Func<string, bool> _isSubPageAvailable;
     private readonly Action _onEditLayoutMutated;
 
     private readonly Dictionary<string, QuickTileControl> _tileControls = new(StringComparer.OrdinalIgnoreCase);
@@ -62,8 +63,10 @@ internal sealed class QuickPanelModuleRenderer
     private TextBlock? _statCpuText;
     private TextBlock? _statRamText;
     private TextBlock? _statTempText;
-    private TextBlock? _careHeaderText;
-    private ChargeLimitSliderControl? _careSlider;
+    private TextBlock? _batPctText;
+    private TextBlock? _batWattsText;
+    private TextBlock? _batSubText;
+    private ContentControl? _batIconHost;
 
     public QuickPanelModuleRenderer(
         QuickPanelPalette palette,
@@ -73,8 +76,9 @@ internal sealed class QuickPanelModuleRenderer
         Func<bool> shouldSuppressTileClick,
         Action hideFlyoutForExternalLaunch,
         Action onOpenMonitor,
-        Action<string> onOpenSubPage,
-        Action onNormalLayoutToggleChanged,
+        Action<string> onOpenSettingsRoute,
+        Action<string, string> onOpenSubPage,
+        Func<string, bool> isSubPageAvailable,
         Action onEditLayoutMutated)
     {
         _palette = palette;
@@ -84,8 +88,9 @@ internal sealed class QuickPanelModuleRenderer
         _shouldSuppressTileClick = shouldSuppressTileClick;
         _hideFlyoutForExternalLaunch = hideFlyoutForExternalLaunch;
         _onOpenMonitor = onOpenMonitor;
+        _onOpenSettingsRoute = onOpenSettingsRoute;
         _onOpenSubPage = onOpenSubPage;
-        _onNormalLayoutToggleChanged = onNormalLayoutToggleChanged;
+        _isSubPageAvailable = isSubPageAvailable;
         _onEditLayoutMutated = onEditLayoutMutated;
     }
 
@@ -102,8 +107,8 @@ internal sealed class QuickPanelModuleRenderer
         _brightnessSlider = null;
         _volumeSlider = null;
         _statPowerText = _statCpuText = _statRamText = _statTempText = null;
-        _careHeaderText = null;
-        _careSlider = null;
+        _batPctText = _batWattsText = _batSubText = null;
+        _batIconHost = null;
 
         host.Children.Clear();
 
@@ -140,9 +145,8 @@ internal sealed class QuickPanelModuleRenderer
             UIElement? block = BuildBlockModule(id, cfg, forceShowInEdit: false, bindLiveHandles: true);
             if (block is null) continue;
             var blockWrap = new Border { Background = _palette.Transparent, Child = block };
-            // Sliders and expanded ChargeLimitSliderControl must never hijack hold/scrub as drag-reorder.
-            bool skipNormalDrag = def.Kind == QuickModuleKind.Slider
-                || (def.Kind == QuickModuleKind.Expandable && _vm.CarePickerExpanded);
+            // Sliders must never hijack hold/scrub as drag-reorder.
+            bool skipNormalDrag = def.Kind == QuickModuleKind.Slider;
             if (normalReorder is not null && !skipNormalDrag)
                 normalReorder.Attach(blockWrap, id, isAdd: false, visualToDim: blockWrap, handledEventsToo: true);
             _normalTargets.Add((id, blockWrap, IsCompact: false));
@@ -229,11 +233,7 @@ internal sealed class QuickPanelModuleRenderer
         foreach (var kv in _splitControls)
         {
             var (label, isActive, isEnabled) = ResolveToggleState(kv.Key, cfg);
-            bool chevronEnabled = kv.Key switch
-            {
-                "auto_hz" => cfg.RefreshRateFeatureEnabled,
-                _ => true,
-            };
+            bool chevronEnabled = _isSubPageAvailable(kv.Value.SubPageId);
             kv.Value.UpdateState(label, isActive, isEnabled, chevronEnabled);
         }
 
@@ -255,12 +255,6 @@ internal sealed class QuickPanelModuleRenderer
         }
 
         UpdateLiveStatsInPlace();
-
-        if (_careHeaderText is not null)
-            _careHeaderText.Text = $"{ForkLoc.T("ext.qp.mod.carepicker")}: {cfg.CareLimitPercent}%";
-        _careSlider?.SetEnabled(cfg.ChargeCareEnabled);
-        _careSlider?.SetValue(cfg.CareLimitPercent, animate: true);
-        _careSlider?.RefreshTheme();
     }
 
     public void UpdateLiveStatsInPlace()
@@ -273,9 +267,37 @@ internal sealed class QuickPanelModuleRenderer
             _statRamText.Text = float.IsNaN(_vm.RamPercent) ? "—" : $"{Math.Clamp(_vm.RamPercent, 0, 100):0}%";
         if (_statTempText is not null)
             _statTempText.Text = float.IsNaN(_vm.TempCelsius) ? "—" : $"{MathF.Round(_vm.TempCelsius):0}°";
+        UpdateBatteryChargerInPlace();
     }
 
-    public bool FocusModule(string moduleId)
+    private void UpdateBatteryChargerInPlace()
+    {
+        if (_batPctText is null || _batWattsText is null || _batSubText is null) return;
+        var st = _vm.Snapshot.State;
+        var cfg = _vm.Snapshot.Config;
+        _batPctText.Text = st.BatteryPercent is int pct ? $"{pct}%" : "—";
+        _batWattsText.Text = float.IsNaN(_vm.PowerWatts) ? "—" : $"{(_vm.PowerWatts >= 0 ? "+" : "")}{_vm.PowerWatts:0.0}W";
+
+        var parts = new List<string>(3);
+        if (_vm.AdapterWatts > 0)
+            parts.Add($"{ForkLoc.T("ext.qp.bat.adapter")}: {_vm.AdapterWatts}W");
+        if (cfg.WeakChargerWatts > 0 && _vm.AdapterWatts > 0 && _vm.AdapterWatts < cfg.WeakChargerWatts)
+            parts.Add(ForkLoc.T("ext.qp.bat.weak"));
+        if (_vm.BatteryHealthPercent is int hp)
+            parts.Add($"{ForkLoc.T("ext.qp.bat.health")}: {hp}%");
+        _batSubText.Text = parts.Count > 0 ? string.Join(" · ", parts) : ForkLoc.T("ext.battery.status");
+
+        if (_batIconHost is not null)
+        {
+            bool weak = cfg.WeakChargerWatts > 0 && _vm.AdapterWatts > 0 && _vm.AdapterWatts < cfg.WeakChargerWatts;
+            var icon = weak ? FluentRegularIcon.BatteryWarning
+                : st.IsAcOnline ? FluentRegularIcon.BatteryCharge
+                : FluentRegularIcon.Battery8;
+            _batIconHost.Content = FluentIcons.CreateRegularIcon(icon, 20, _palette.PrimaryText);
+        }
+    }
+
+    public bool FocusModule(string moduleId, bool preferChevron = false)
     {
         if (_isEditMode())
         {
@@ -285,7 +307,11 @@ internal sealed class QuickPanelModuleRenderer
         if (_tileControls.TryGetValue(moduleId, out var tile))
             return tile.Pill.Focus(FocusState.Keyboard);
         if (_splitControls.TryGetValue(moduleId, out var split))
+        {
+            if (preferChevron && split.ChevronButton.IsEnabled && split.ChevronButton.Focus(FocusState.Keyboard))
+                return true;
             return split.PrimaryButton.Focus(FocusState.Keyboard);
+        }
         return false;
     }
 
@@ -297,8 +323,8 @@ internal sealed class QuickPanelModuleRenderer
         {
             QuickModuleKind.Toggle => (true, 84.0),
             QuickModuleKind.Slider => (false, 34.0),
-            QuickModuleKind.Widget => (false, 52.0),
-            QuickModuleKind.Expandable => (false, _vm.CarePickerExpanded ? 114.0 : 46.0),
+            QuickModuleKind.Widget => (false, string.Equals(moduleId, "battery_charger", StringComparison.OrdinalIgnoreCase) ? 60.0 : 52.0),
+            QuickModuleKind.Expandable => (false, 46.0),
             QuickModuleKind.ModeSelector => (false, EstimatePerfModeHeight()),
             _ => (true, 84.0),
         };
@@ -422,6 +448,8 @@ internal sealed class QuickPanelModuleRenderer
             "touchpad" => (Loc.T("panel.touchpad"), _vm.TouchpadOn, _vm.TouchpadAvailable),
             "touchscreen" => (Loc.T("panel.touchscreen"), _vm.TouchscreenOn, _vm.TouchscreenAvailable),
             "five_finger_pinch" => (ForkLoc.T("ext.qp.mod.pinch"), cfg.FiveFingerPinchScreenshot, true),
+            "auto_brightness" => (ForkLoc.T("ext.qp.mod.autobright"), cfg.AutoBrightnessEnabled, _vm.Snapshot.Capabilities.HasAmbientLightSensor),
+            "tray_metric" => (ForkLoc.T("ext.qp.mod.traymetric"), cfg.TrayMetricEnabled, true),
             "quick_share" => (
                 _vm.ResolveActiveQuickShare() is not null
                     ? ForkLoc.T("ext.qp.mod.quickshare")
@@ -715,21 +743,26 @@ internal sealed class QuickPanelModuleRenderer
                     id, QuickSettingsModules.SubPageChargeLimit, def.Icon,
                     cfg.ChargeCareEnabled ? $"{Loc.T("panel.charge")} ({cfg.CareLimitPercent}%)" : Loc.T("panel.charge"),
                     ForkLoc.T("ext.qp.sub.care.tip"),
-                    cfg.ChargeCareEnabled, isEnabled: true, chevronEnabled: true,
+                    cfg.ChargeCareEnabled, isEnabled: true,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageChargeLimit),
                     _vm.ToggleChargeCare, bindLiveHandles);
 
             case "travel_mode":
-                return BuildSimpleTile(
-                    id, def.Icon,
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageTravelMode, def.Icon,
                     $"{Loc.T("panel.travel")} ({cfg.TravelLimitPercent}%)",
+                    ForkLoc.T("ext.qp.sub.travel.tip"),
                     cfg.TravelModeEnabled, isEnabled: cfg.ChargeCareEnabled,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageTravelMode),
                     _vm.ToggleTravelMode, bindLiveHandles);
 
             case "energy_saver":
-                return BuildSimpleTile(
-                    id, def.Icon,
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageEnergySaver, def.Icon,
                     ForkLoc.T("ext.perf.energysaver.label"),
+                    ForkLoc.T("ext.qp.sub.es.tip"),
                     _vm.EnergySaverOn, isEnabled: true,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageEnergySaver),
                     () => { _vm.ToggleEnergySaver(); UpdateControlsInPlace(); },
                     bindLiveHandles);
 
@@ -740,21 +773,25 @@ internal sealed class QuickPanelModuleRenderer
                     ForkLoc.T("ext.qp.sub.hz.tip"),
                     cfg.AutoRefreshRateEnabled,
                     isEnabled: cfg.RefreshRateFeatureEnabled,
-                    chevronEnabled: cfg.RefreshRateFeatureEnabled,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageRefreshRate),
                     _vm.ToggleAutoRefreshRate, bindLiveHandles);
 
             case "owl_awake" when cfg.OwlFeatureEnabled || forceShowInEdit:
-                return BuildSimpleTile(
-                    id, def.Icon,
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageOwlAwake, def.Icon,
                     Loc.T("panel.awake"),
+                    ForkLoc.T("ext.qp.sub.owl.tip"),
                     cfg.AwakeActive, isEnabled: cfg.OwlFeatureEnabled,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageOwlAwake),
                     _vm.ToggleAwake, bindLiveHandles);
 
             case "touchpad" when _vm.TouchpadAvailable || forceShowInEdit:
-                return BuildSimpleTile(
-                    id, def.Icon,
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageTouchpad, def.Icon,
                     Loc.T("panel.touchpad"),
+                    ForkLoc.T("ext.qp.sub.tp.tip"),
                     _vm.TouchpadOn, isEnabled: _vm.TouchpadAvailable,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageTouchpad),
                     _vm.ToggleTouchpad, bindLiveHandles);
 
             case "touchscreen" when _vm.TouchscreenAvailable || forceShowInEdit:
@@ -771,6 +808,24 @@ internal sealed class QuickPanelModuleRenderer
                     cfg.FiveFingerPinchScreenshot, isEnabled: true,
                     () => { _vm.ToggleFiveFingerPinch(); UpdateControlsInPlace(); },
                     bindLiveHandles);
+
+            case "auto_brightness" when _vm.Snapshot.Capabilities.HasAmbientLightSensor || forceShowInEdit:
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageAutoBrightness, def.Icon,
+                    ForkLoc.T("ext.qp.mod.autobright"),
+                    ForkLoc.T("ext.qp.sub.autobright.tip"),
+                    cfg.AutoBrightnessEnabled, isEnabled: _vm.Snapshot.Capabilities.HasAmbientLightSensor,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageAutoBrightness),
+                    _vm.ToggleAutoBrightness, bindLiveHandles);
+
+            case "tray_metric":
+                return BuildSplitTile(
+                    id, QuickSettingsModules.SubPageTrayMetric, def.Icon,
+                    ForkLoc.T("ext.qp.mod.traymetric"),
+                    ForkLoc.T("ext.qp.sub.tray.tip"),
+                    cfg.TrayMetricEnabled, isEnabled: true,
+                    chevronEnabled: _isSubPageAvailable(QuickSettingsModules.SubPageTrayMetric),
+                    _vm.ToggleTrayMetric, bindLiveHandles);
 
             case "quick_share" when _vm.Preferences.QuickShareTileVisible || forceShowInEdit:
                 return BuildQuickShareTile(id, def.Icon, bindLiveHandles);
@@ -837,7 +892,7 @@ internal sealed class QuickPanelModuleRenderer
             id, subPageId, icon, label, chevronTip,
             isActive, isEnabled, chevronEnabled, _palette,
             onToggle,
-            onOpenSubPage: () => _onOpenSubPage(subPageId),
+            onOpenSubPage: () => _onOpenSubPage(subPageId, id),
             suppressClick: _shouldSuppressTileClick,
             bindClick: bindLiveHandles);
         if (bindLiveHandles)
@@ -856,7 +911,7 @@ internal sealed class QuickPanelModuleRenderer
                 ? BuildVolumeSliderModule(vol, bindLiveHandles)
                 : (forceShowInEdit ? BuildVolumeSliderModule(50, bindLiveHandles: false) : null),
             "live_stats" => BuildLiveStatsWidget(bindLiveHandles),
-            "battery_care_picker" => BuildExpandableCarePicker(cfg, bindLiveHandles),
+            "battery_charger" => BuildBatteryChargerWidget(bindLiveHandles),
             _ => null,
         };
 
@@ -1185,136 +1240,122 @@ internal sealed class QuickPanelModuleRenderer
         return btn;
     }
 
-    private UIElement BuildExpandableCarePicker(HardwareConfigSnapshot cfg, bool bindLiveHandles)
+    private UIElement BuildBatteryChargerWidget(bool bindLiveHandles)
     {
-        var outer = new Border
+        var st = _vm.Snapshot.State;
+        var cfg = _vm.Snapshot.Config;
+        bool weak = cfg.WeakChargerWatts > 0 && _vm.AdapterWatts > 0 && _vm.AdapterWatts < cfg.WeakChargerWatts;
+        var iconHost = new ContentControl
         {
-            Padding = new Thickness(10, 8, 10, 8),
-            CornerRadius = new CornerRadius(6),
-            Background = _palette.InactivePillBg,
-            BorderBrush = _palette.InactivePillBorder,
-            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = FluentIcons.CreateRegularIcon(
+                weak ? FluentRegularIcon.BatteryWarning : st.IsAcOnline ? FluentRegularIcon.BatteryCharge : FluentRegularIcon.Battery8,
+                20, _palette.PrimaryText),
         };
 
-        var root = new StackPanel { Spacing = 8 };
-        var hdrBtn = new Button
+        var pctText = new TextBlock
         {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = _palette.Transparent,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(2),
-        };
-        _palette.ApplySubtleButtonStates(hdrBtn);
-        var hdrRow = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
-        };
-        var careHeader = new TextBlock
-        {
-            Text = $"{ForkLoc.T("ext.qp.mod.carepicker")}: {cfg.CareLimitPercent}%",
+            Text = st.BatteryPercent is int pct ? $"{pct}%" : "—",
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
-            FontSize = 12,
+            FontSize = 14,
             FontWeight = FontWeights.SemiBold,
             Foreground = _palette.PrimaryText,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        if (bindLiveHandles)
-            _careHeaderText = careHeader;
-        hdrRow.Children.Add(careHeader);
-        var chev = new FontIcon
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(pctText, FontNumeralAlignment.Tabular);
+
+        var wattsText = new TextBlock
         {
-            Glyph = _vm.CarePickerExpanded ? "\uE70E" : "\uE70D",
+            Text = float.IsNaN(_vm.PowerWatts) ? "—" : $"{(_vm.PowerWatts >= 0 ? "+" : "")}{_vm.PowerWatts:0.0}W",
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = _palette.SecondaryText,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(wattsText, FontNumeralAlignment.Tabular);
+
+        var subParts = new List<string>(3);
+        if (_vm.AdapterWatts > 0)
+            subParts.Add($"{ForkLoc.T("ext.qp.bat.adapter")}: {_vm.AdapterWatts}W");
+        if (weak)
+            subParts.Add(ForkLoc.T("ext.qp.bat.weak"));
+        if (_vm.BatteryHealthPercent is int hp)
+            subParts.Add($"{ForkLoc.T("ext.qp.bat.health")}: {hp}%");
+
+        var subText = new TextBlock
+        {
+            Text = subParts.Count > 0 ? string.Join(" · ", subParts) : ForkLoc.T("ext.battery.status"),
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
             FontSize = 11,
             Foreground = _palette.SecondaryText,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        Grid.SetColumn(chev, 1);
-        hdrRow.Children.Add(chev);
-        hdrBtn.Content = hdrRow;
+
+        var topLine = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { pctText, wattsText },
+        };
+        var textCol = new StackPanel
+        {
+            Spacing = 1,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { topLine, subText },
+        };
+
+        var row = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            },
+        };
+        row.Children.Add(iconHost);
+        Grid.SetColumn(textCol, 1);
+        row.Children.Add(textCol);
+        var chev = new FontIcon { Glyph = "\uE76C", FontSize = 11, Foreground = _palette.SecondaryText, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(chev, 2);
+        row.Children.Add(chev);
+
         if (bindLiveHandles)
         {
-            hdrBtn.Click += (_, _) =>
+            _batIconHost = iconHost;
+            _batPctText = pctText;
+            _batWattsText = wattsText;
+            _batSubText = subText;
+        }
+
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(12, 9, 12, 9),
+            CornerRadius = new CornerRadius(6),
+            Background = _palette.InactivePillBg,
+            BorderBrush = _palette.InactivePillBorder,
+            BorderThickness = new Thickness(1),
+            UseSystemFocusVisuals = true,
+            Content = row,
+        };
+        _palette.ApplyPillButtonStates(btn, active: false, isEnabled: true);
+        QuickPanelMotion.AttachPressSquash(btn, 0.98f);
+        string tip = ForkLoc.T("ext.qp.mod.batterycharger");
+        ToolTipService.SetToolTip(btn, tip);
+        AutomationProperties.SetName(btn, tip);
+        if (bindLiveHandles)
+        {
+            btn.Click += (_, _) =>
             {
                 if (_shouldSuppressTileClick()) return;
-                _vm.CarePickerExpanded = !_vm.CarePickerExpanded;
-                _onNormalLayoutToggleChanged();
+                _onOpenSettingsRoute("battery");
             };
         }
-        root.Children.Add(hdrBtn);
-
-        if (_vm.CarePickerExpanded)
-        {
-            var presets = _vm.Snapshot.Capabilities.ChargeCarePresets.Length > 0
-                ? _vm.Snapshot.Capabilities.ChargeCarePresets
-                : [40, 50, 60, 70, 80];
-
-            var errTxt = new TextBlock
-            {
-                FontSize = 11,
-                Foreground = _palette.PrimaryText,
-                TextWrapping = TextWrapping.Wrap,
-            };
-            var errCard = new Border
-            {
-                Visibility = Visibility.Collapsed,
-                Padding = new Thickness(8, 6, 8, 6),
-                CornerRadius = new CornerRadius(5),
-                Background = _palette.DangerFill,
-                BorderBrush = _palette.DangerBorder,
-                BorderThickness = new Thickness(1),
-                Child = errTxt,
-            };
-
-            ChargeLimitSliderControl? slider = null;
-            slider = new ChargeLimitSliderControl(
-                presets,
-                cfg.CareLimitPercent,
-                cfg.ChargeCareEnabled,
-                () => _palette.IsDark,
-                onCommitted: target =>
-                {
-                    if (!bindLiveHandles) return;
-                    errCard.Visibility = Visibility.Collapsed;
-                    if (_careHeaderText is not null)
-                        _careHeaderText.Text = $"{ForkLoc.T("ext.qp.mod.carepicker")}: {target}%";
-                    _ = Task.Run(async () =>
-                    {
-                        var res = await _vm.SetCareLimitWithResultAsync(target).ConfigureAwait(false);
-                        int actual = _vm.Snapshot.Config.CareLimitPercent;
-                        if (!res.Succeeded || actual != target)
-                        {
-                            outer.DispatcherQueue.TryEnqueue(() =>
-                            {
-                                if (!ReferenceEquals(_careSlider, slider)) return;
-                                _careSlider?.SetValue(actual, animate: true);
-                                if (_careHeaderText is not null)
-                                    _careHeaderText.Text = $"{ForkLoc.T("ext.qp.mod.carepicker")}: {actual}%";
-                                errTxt.Text = string.Format(ForkLoc.T("ext.battery.care.rejected.body"), target, actual);
-                                errCard.Visibility = Visibility.Visible;
-                            });
-                        }
-                    });
-                },
-                onPreviewChanged: preview =>
-                {
-                    if (bindLiveHandles && _careHeaderText is not null)
-                        _careHeaderText.Text = $"{ForkLoc.T("ext.qp.mod.carepicker")}: {preview}%";
-                },
-                compact: true);
-
-            if (bindLiveHandles)
-                _careSlider = slider;
-            root.Children.Add(slider);
-            root.Children.Add(errCard);
-        }
-
-        outer.Child = root;
-        return outer;
+        return btn;
     }
 
     private static string SpeakerGlyphFor(int volume, bool muted)

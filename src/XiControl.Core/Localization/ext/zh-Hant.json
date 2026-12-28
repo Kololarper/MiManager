@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "效能模式",
   "ext.osd.cat.power": "電源與充電",
   "ext.osd.cat.alerts": "警告與提示",
-  "ext.osd.backlight.eco": "省電模式已開啟"
+  "ext.osd.backlight.eco": "省電模式已開啟",
+  "ext.qp.mod.autobright": "自動亮度",
+  "ext.qp.mod.traymetric": "工作列指標",
+  "ext.qp.mod.batterycharger": "電池與充電器",
+  "ext.qp.sub.travel.tip": "出行上限與提醒",
+  "ext.qp.sub.es.tip": "電源與省電同步",
+  "ext.qp.sub.owl.tip": "保持喚醒計時器",
+  "ext.qp.sub.tp.tip": "手勢與觸覺回饋",
+  "ext.qp.sub.autobright.tip": "照度與學習選項",
+  "ext.qp.sub.tray.tip": "指標與更新間隔",
+  "ext.qp.owl.indef": "直到關閉",
+  "ext.qp.owl.timer": "計時器",
+  "ext.qp.owl.remaining": "剩餘 {0} 分鐘",
+  "ext.qp.bat.adapter": "變壓器",
+  "ext.qp.bat.weak": "充電器功率偏低",
+  "ext.qp.bat.health": "健康度"
 }

@@ -290,5 +290,20 @@
   "ext.osd.cat.modes": "Leistungsmodi",
   "ext.osd.cat.power": "Energie & Laden",
   "ext.osd.cat.alerts": "Warnungen & Hinweise",
-  "ext.osd.backlight.eco": "Eco-Modus aktiv"
+  "ext.osd.backlight.eco": "Eco-Modus aktiv",
+  "ext.qp.mod.autobright": "Auto-Helligkeit",
+  "ext.qp.mod.traymetric": "Tray-Messwert",
+  "ext.qp.mod.batterycharger": "Akku & Ladegerät",
+  "ext.qp.sub.travel.tip": "Reiselimit & Hinweise",
+  "ext.qp.sub.es.tip": "Energie- & Eco-Sync",
+  "ext.qp.sub.owl.tip": "Wachbleiben-Timer",
+  "ext.qp.sub.tp.tip": "Gesten & Haptik",
+  "ext.qp.sub.autobright.tip": "Lux & Lernoptionen",
+  "ext.qp.sub.tray.tip": "Messwert & Intervall",
+  "ext.qp.owl.indef": "Bis Aus",
+  "ext.qp.owl.timer": "Timer",
+  "ext.qp.owl.remaining": "Noch {0} Min.",
+  "ext.qp.bat.adapter": "Netzteil",
+  "ext.qp.bat.weak": "Schwaches Ladegerät",
+  "ext.qp.bat.health": "Zustand"
 }
