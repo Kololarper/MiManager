@@ -176,7 +176,7 @@ public sealed record SetKeyBindingCommand(
     string? ActionId = null,
     string? Command = null,
     bool UpdateCommand = false) : HardwareCommand;
-public sealed record SetAutoStartCommand(bool Enabled) : HardwareCommand;
+public sealed record SetAutoStartCommand(bool Enabled, bool? HardwareOnly = null) : HardwareCommand;
 public sealed record SetStartMenuShortcutCommand(bool Enabled) : HardwareCommand;
 public sealed record SetCheckUpdatesEnabledCommand(bool Enabled) : HardwareCommand;
 public sealed record SetDiagnosticLoggingCommand(bool Enabled) : HardwareCommand;

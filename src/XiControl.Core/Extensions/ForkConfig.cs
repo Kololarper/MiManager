@@ -103,6 +103,9 @@ public sealed class ForkConfig
     /// <summary>Monitor telemetry refresh interval in milliseconds (500, 1000, or 2000).</summary>
     public int MonitorIntervalMs { get; set; } = 1000;
 
+    /// <summary>Master on/off switch for all Mi Manager on-screen display overlays.</summary>
+    public bool OsdEnabled { get; set; } = true;
+
     /// <summary>Display binary status/lock/toggle OSDs as prominent centered Windows 11 OEM cards.</summary>
     public bool OsdCenteredStatusCards { get; set; } = true;
 
@@ -345,6 +348,7 @@ public sealed class ForkConfig
         MonitorIntervalMs = 1000;
         OsdCenteredStatusCards = true;
         OsdMonitorMode = "active";
+        OsdEnabled = true;
         OsdScrollLockEnabled = true;
         OsdExternalLockWatcher = true;
         OsdExternalMicWatcher = true;

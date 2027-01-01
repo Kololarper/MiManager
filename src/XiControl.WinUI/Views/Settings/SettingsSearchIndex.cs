@@ -73,13 +73,12 @@ public static class SettingsSearchIndex
         new("personalization", "ext.qp.mod.quickshare", "ext.nav.personalization", "quick share nearby share google samsung file transfer"),
 
         // Notifications & OSD
-        new("osd", "settings.osd.position", "settings.tab.osd", "osd position bottom top center corner"),
-        new("osd", "ext.osd.duration", "settings.tab.osd", "osd duration timeout fade seconds"),
-        new("osd", "settings.osd.transparency", "settings.tab.osd", "osd transparency acrylic opacity"),
-        new("osd", "ext.osd.locks", "settings.tab.osd", "caps lock num lock fn lock win key"),
+        new("osd", "ext.osd.master.title", "settings.tab.osd", "osd overlay popup on screen display notifications"),
+        new("osd", "ext.osd.categories", "settings.tab.osd", "caps lock num lock scroll lock fn lock win key mic backlight"),
 
         // System & Drivers
-        new("system", "settings.autostart", "ext.nav.system", "autostart boot startup task scheduler"),
+        new("system", "ext.sys.autostart.title", "ext.nav.system", "autostart boot startup task scheduler gui tray"),
+        new("system", "ext.sys.autostart.hwonly", "ext.nav.system", "autostart hardware service only background daemon"),
         new("system", "settings.startmenu", "ext.nav.system", "start menu shortcut"),
         new("system", "settings.log", "ext.nav.system", "diagnostic logging debug log.txt"),
         new("system", "ext.sys.reset.title", "ext.nav.system", "reset defaults clear settings"),

@@ -98,6 +98,7 @@ public sealed record HardwareStateSnapshot
     public bool? IsTouchpadEnabled { get; init; }
     public bool? IsTouchscreenEnabled { get; init; }
     public bool IsAutoStartEnabled { get; init; }
+    public bool IsAutoStartHardwareOnly { get; init; }
     public bool IsStartMenuShortcutPresent { get; init; }
     public TouchpadHapticsSnapshot? TouchpadHaptics { get; init; }
     public ImmutableArray<OemServiceSnapshot> OemServices { get; init; } = [];

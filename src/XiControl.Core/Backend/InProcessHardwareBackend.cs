@@ -58,6 +58,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     private bool? _cachedTouchpadOn;
     private bool? _cachedTouchscreenOn;
     private bool _cachedAutoStartOn;
+    private bool _cachedAutoStartHardwareOnly;
     private Timer? _powerPollTimer;
     private bool _lastPowerOnline;
     private int _lastPowerBattPct = -1;
@@ -133,6 +134,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
         _cachedEnergySaverOn = _host.EnergySaverSync.CachedEnergySaverOn;
         _cachedAutoStartOn = _host.Controller.AutoStartEnabled;
+        _cachedAutoStartHardwareOnly = _host.FeatureStore.AutoStartHardwareOnly;
         _snapshot = BuildSnapshot(
             Interlocked.Increment(ref _revision),
             deferInitialCaps ? SnapshotChangeFlags.State | SnapshotChangeFlags.Config : SnapshotChangeFlags.All);
@@ -215,12 +217,15 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             try
             {
                 if (_disposed) return;
-                bool autoStart = AutoStart.IsEnabled();
+                var autoState = MiManagerAutoStart.ReadState();
                 bool startMenu = AppController.StartMenuEnabled;
-                bool changed = autoStart != _cachedAutoStartOn || startMenu != _cachedStartMenuShortcut;
-                _cachedAutoStartOn = autoStart;
+                bool changed = autoState.Enabled != _cachedAutoStartOn
+                    || autoState.HardwareOnly != _cachedAutoStartHardwareOnly
+                    || startMenu != _cachedStartMenuShortcut;
+                _cachedAutoStartOn = autoState.Enabled;
+                _cachedAutoStartHardwareOnly = autoState.HardwareOnly;
                 _cachedStartMenuShortcut = startMenu;
-                _host.DeviceState.UpdateAutoStart(autoStart);
+                _host.DeviceState.UpdateAutoStart(autoState.Enabled);
                 if (changed && !_disposed)
                     PublishSnapshot(SnapshotChangeFlags.State);
             }
@@ -761,11 +766,16 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 break;
 
             case SetAutoStartCommand c:
-                // Execute synchronously inside the backend worker (off the UI thread) so we never
-                // race upstream AppController.ToggleAutoStart's fire-and-forget Task.Run(schtasks.exe).
-                try { AutoStart.Set(c.Enabled); }
+                // Execute synchronously inside the backend worker (off the UI thread) so we manage both
+                // MiManager_GUI_<SID> (MiManager.exe --autostart) and MiManager_MMHP_<SID> (MiHardwareService.exe)
+                // without racing upstream AutoStart's fire-and-forget Task.Run(schtasks.exe).
+                bool hardwareOnly = c.HardwareOnly ?? _host.FeatureStore.AutoStartHardwareOnly;
+                _host.FeatureStore.SetAutoStartHardwareOnly(hardwareOnly);
+                try { MiManagerAutoStart.Apply(c.Enabled, hardwareOnly); }
                 catch (Exception ex) { Log.Ex("SetAutoStartCommand", ex); }
-                _cachedAutoStartOn = AutoStart.IsEnabled();
+                var updatedAuto = MiManagerAutoStart.ReadState();
+                _cachedAutoStartOn = updatedAuto.Enabled;
+                _cachedAutoStartHardwareOnly = updatedAuto.HardwareOnly;
                 cfg.AutoStart = _cachedAutoStartOn;
                 cfg.Save();
                 _host.DeviceState.UpdateAutoStart(_cachedAutoStartOn);
@@ -960,9 +970,10 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
 
             if (includeAutoStart)
             {
-                bool autoStart = AutoStart.IsEnabled();
-                _cachedAutoStartOn = autoStart;
-                _host.DeviceState.UpdateAutoStart(autoStart);
+                var autoState = MiManagerAutoStart.ReadState();
+                _cachedAutoStartOn = autoState.Enabled;
+                _cachedAutoStartHardwareOnly = autoState.HardwareOnly;
+                _host.DeviceState.UpdateAutoStart(autoState.Enabled);
                 _cachedStartMenuShortcut = AppController.StartMenuEnabled;
             }
         }).ConfigureAwait(false);
@@ -1189,6 +1200,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             IsTouchpadEnabled = _cachedTouchpadOn,
             IsTouchscreenEnabled = _cachedTouchscreenOn,
             IsAutoStartEnabled = _cachedAutoStartOn,
+            IsAutoStartHardwareOnly = _cachedAutoStartHardwareOnly,
             IsStartMenuShortcutPresent = _cachedStartMenuShortcut,
             TouchpadHaptics = ctrl.TouchpadHaptics is { } h
                 ? new TouchpadHapticsSnapshot(h.Vibration, h.Pressure, h.Slide)

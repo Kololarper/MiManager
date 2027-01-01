@@ -62,6 +62,7 @@ public sealed class SystemTaskSchedulerRunner : ITaskSchedulerRunner
 public sealed class WindowsComponentRegistrar : IComponentRegistrar
 {
     public const string MmhpTaskPrefix = "MiManager_MMHP_";
+    public const string GuiTaskPrefix = "MiManager_GUI_";
 
     private readonly IInstallerLogger _log;
     private readonly ITaskSchedulerRunner _schtasks;
@@ -151,6 +152,10 @@ public sealed class WindowsComponentRegistrar : IComponentRegistrar
         {
             if (comp.Kind == ComponentKind.DesktopGui)
             {
+                string guiTaskName = GuiTaskPrefix + (string.IsNullOrWhiteSpace(user.UserSid) ? "default" : user.UserSid.Trim());
+                string guiExePath = Path.Combine(installDirectory, comp.RelativeExecutable.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(guiExePath) && DetectExistingLogonTrigger(guiTaskName) == true)
+                    RegisterGuiTask(guiTaskName, guiExePath, user);
                 _log.Info($"Registered component '{comp.Id}' ({comp.DisplayName}) -> {comp.RelativeExecutable}.");
                 continue;
             }
@@ -187,6 +192,90 @@ public sealed class WindowsComponentRegistrar : IComponentRegistrar
             return false;
 
         return RegisterMmhpTask(taskName, exePath, user, enableLogonTrigger);
+    }
+
+    public static string BuildGuiTaskXml(string exePath, UserSessionContext user)
+    {
+        string userId = !string.IsNullOrWhiteSpace(user.UserSid)
+            ? user.UserSid.Trim()
+            : (string.IsNullOrWhiteSpace(user.UserName) ? Environment.UserName : user.UserName);
+        string workDir = Path.GetDirectoryName(exePath) ?? "";
+
+        string escUser = SecurityElement.Escape(userId) ?? "";
+        string escExe = SecurityElement.Escape(exePath) ?? "";
+        string escWorkDir = SecurityElement.Escape(workDir) ?? "";
+
+        return $"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <RegistrationInfo>
+                <Description>Mi Manager — launch GUI silently to system tray at login</Description>
+              </RegistrationInfo>
+              <Triggers>
+                <LogonTrigger>
+                  <Enabled>true</Enabled>
+                  <UserId>{escUser}</UserId>
+                  <Delay>PT5S</Delay>
+                </LogonTrigger>
+                <SessionStateChangeTrigger>
+                  <Enabled>true</Enabled>
+                  <UserId>{escUser}</UserId>
+                  <StateChange>ConsoleConnect</StateChange>
+                  <Delay>PT5S</Delay>
+                </SessionStateChangeTrigger>
+              </Triggers>
+              <Principals>
+                <Principal id="Author">
+                  <UserId>{escUser}</UserId>
+                  <LogonType>InteractiveToken</LogonType>
+                  <RunLevel>LeastPrivilege</RunLevel>
+                </Principal>
+              </Principals>
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowHardTerminate>true</AllowHardTerminate>
+                <StartWhenAvailable>true</StartWhenAvailable>
+                <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <Enabled>true</Enabled>
+                <Hidden>false</Hidden>
+                <RunOnlyIfIdle>false</RunOnlyIfIdle>
+                <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                <Priority>7</Priority>
+              </Settings>
+              <Actions Context="Author">
+                <Exec>
+                  <Command>{escExe}</Command>
+                  <Arguments>--autostart</Arguments>
+                  <WorkingDirectory>{escWorkDir}</WorkingDirectory>
+                </Exec>
+              </Actions>
+            </Task>
+            """;
+    }
+
+    private bool RegisterGuiTask(string taskName, string exePath, UserSessionContext user)
+    {
+        string xml = BuildGuiTaskXml(exePath, user);
+        string tempXml = Path.Combine(Path.GetTempPath(), $"MiManager-GUI-{Guid.NewGuid():N}.xml");
+        try
+        {
+            File.WriteAllText(tempXml, xml, Encoding.Unicode);
+            int rc = _schtasks.Run($"/create /tn \"{taskName}\" /xml \"{tempXml}\" /f", out _);
+            if (rc == 0)
+            {
+                _log.Info($"Registered GUI autostart scheduled task '{taskName}' (Arguments=--autostart, RunLevel=LeastPrivilege).");
+                return true;
+            }
+            _log.Warn($"Could not register GUI autostart scheduled task '{taskName}' (schtasks exit code {rc}).");
+            return false;
+        }
+        finally
+        {
+            try { if (File.Exists(tempXml)) File.Delete(tempXml); } catch { /* ignore */ }
+        }
     }
 
     private bool RegisterMmhpTask(string taskName, string exePath, UserSessionContext user, bool enableLogonTrigger)
@@ -255,6 +344,7 @@ public sealed class WindowsComponentRegistrar : IComponentRegistrar
         {
             taskNames.Add($"XiControl_{user.UserSid}");
             taskNames.Add(MmhpTaskPrefix + user.UserSid.Trim());
+            taskNames.Add(GuiTaskPrefix + user.UserSid.Trim());
         }
 
         if (state is not null)

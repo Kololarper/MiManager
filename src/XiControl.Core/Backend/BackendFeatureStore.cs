@@ -10,6 +10,7 @@ internal sealed record BackendFeatureState
     public bool EnergySaverEcoSync { get; init; } = true;
     public bool FiveFingerPinchScreenshot { get; init; } = true;
     public string TouchpadEdgeSliderModifier { get; init; } = "none";
+    public bool AutoStartHardwareOnly { get; init; }
     public bool ImportedFromForkConfig { get; init; }
 }
 
@@ -47,6 +48,11 @@ internal sealed class BackendFeatureStore
     public string TouchpadEdgeSliderModifier
     {
         get { lock (_gate) return _state.TouchpadEdgeSliderModifier; }
+    }
+
+    public bool AutoStartHardwareOnly
+    {
+        get { lock (_gate) return _state.AutoStartHardwareOnly; }
     }
 
     public BackendFeatureStore(string? path = null)
@@ -119,6 +125,18 @@ internal sealed class BackendFeatureStore
                 && _state.ImportedFromForkConfig)
                 return;
             var next = _state with { TouchpadEdgeSliderModifier = normalized, ImportedFromForkConfig = true };
+            if (SaveCore(_path, next))
+                _state = next;
+        }
+    }
+
+    public void SetAutoStartHardwareOnly(bool hardwareOnly)
+    {
+        lock (_gate)
+        {
+            if (_state.AutoStartHardwareOnly == hardwareOnly && _state.ImportedFromForkConfig)
+                return;
+            var next = _state with { AutoStartHardwareOnly = hardwareOnly, ImportedFromForkConfig = true };
             if (SaveCore(_path, next))
                 _state = next;
         }

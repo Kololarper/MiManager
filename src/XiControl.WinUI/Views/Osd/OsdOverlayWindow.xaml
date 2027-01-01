@@ -6,42 +6,56 @@
     Title="Mi Manager OSD">
 
     <Grid Background="Transparent">
+        <!-- Single always-dark translucent centered square (no border, pure white monochrome) -->
         <Border
             x:Name="CardBorder"
+            Width="184"
+            Height="184"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             UseLayoutRounding="True"
-            Padding="18,0,18,0"
-            Background="Transparent"
-            BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="22"
+            BorderThickness="0"
+            Background="#92181822">
 
             <Grid
-                x:Name="ContentHost"
-                VerticalAlignment="Center"
                 HorizontalAlignment="Stretch"
-                RenderTransformOrigin="0.5,0.5">
-                <Grid.RenderTransform>
-                    <ScaleTransform x:Name="CardScale" ScaleX="1" ScaleY="1" />
-                </Grid.RenderTransform>
-                <!-- 1. Compact Windows 11 Horizontal Pill (52 DIP tall, CornerRadius=12, snug to text) -->
-                <StackPanel
-                    x:Name="HorizontalLayout"
-                    Orientation="Horizontal"
-                    Spacing="10"
+                VerticalAlignment="Stretch"
+                Padding="16,18,16,18">
+
+                <!-- Mode 1: Icon only (centered padlock glyphs for Lock keys) -->
+                <Grid
+                    x:Name="IconOnlyHost"
+                    Width="84"
+                    Height="84"
                     HorizontalAlignment="Center"
-                    VerticalAlignment="Center">
-                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed" />
+
+                <!-- Mode 2: Icon + short label OR sleek thumb-less rounded pill bar -->
+                <StackPanel
+                    x:Name="StackHost"
+                    Spacing="14"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+
+                    <Grid
+                        Width="72"
+                        Height="72"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
                         <FontIcon
                             x:Name="GlyphIcon"
                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                            FontSize="18"
+                            FontSize="54"
+                            Foreground="#FFFFFF"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center" />
                         <Border
-                            x:Name="GlyphSvgHost"
-                            Width="22"
-                            Height="22"
+                            x:Name="CustomGlyphHost"
+                            Width="72"
+                            Height="72"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Visibility="Collapsed" />
@@ -49,176 +63,35 @@
 
                     <TextBlock
                         x:Name="LabelText"
-                        FontFamily="Segoe UI Variable Text, Segoe UI"
-                        Typography.NumeralAlignment="Tabular"
-                        FontSize="13.5"
-                        FontWeight="SemiBold"
-                        VerticalAlignment="Center"
-                        TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-
-                <!-- 2. Slider Pill (Keyboard Backlight: exact 238 × 52 DIP = 17 + 20 + 12 + 124 + 12 + 36 + 17) -->
-                <Grid
-                    x:Name="SliderLayout"
-                    ColumnDefinitions="Auto,*,Auto"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Grid Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <FontIcon
-                            x:Name="SliderGlyph"
-                            Width="16"
-                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                            Glyph="&#xE706;"
-                            FontSize="16"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-                        <Border
-                            x:Name="SliderSvgHost"
-                            Width="20"
-                            Height="20"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed" />
-                    </Grid>
-
-                    <Grid x:Name="SliderTrackHost" Grid.Column="1" Width="124" Height="16" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <Border
-                            x:Name="SliderTrackBg"
-                            Height="4"
-                            CornerRadius="2"
-                            HorizontalAlignment="Stretch"
-                            VerticalAlignment="Center" />
-                        <Border
-                            x:Name="SliderTrackFill"
-                            Height="4"
-                            Width="6"
-                            CornerRadius="2"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center" />
-                        <Grid
-                            x:Name="SliderTrackThumb"
-                            Width="14"
-                            Height="14"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center">
-                            <Ellipse x:Name="SliderThumbCap" Width="14" Height="14" StrokeThickness="1" />
-                            <Ellipse x:Name="SliderThumbDot" Width="7" Height="7" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
-                    </Grid>
-
-                    <!-- Non-slider message inside the same fixed-icon pill (e.g. "Auto", "Eco mode on") -->
-                    <TextBlock
-                        x:Name="SliderMessageText"
-                        Grid.Column="1"
-                        Grid.ColumnSpan="2"
-                        Margin="12,0,0,0"
-                        FontFamily="Segoe UI Variable Text, Segoe UI"
-                        Typography.NumeralAlignment="Tabular"
-                        FontSize="13.5"
-                        FontWeight="SemiBold"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        TextTrimming="CharacterEllipsis"
-                        Visibility="Collapsed" />
-
-                    <TextBlock
-                        x:Name="SliderValueText"
-                        Grid.Column="2"
-                        Width="36"
-                        Margin="12,0,0,0"
-                        TextAlignment="Right"
-                        FontFamily="Segoe UI Variable Text, Segoe UI"
-                        Typography.NumeralAlignment="Tabular"
-                        FontSize="12.5"
-                        FontWeight="SemiBold"
-                        VerticalAlignment="Center" />
-                </Grid>
-
-                <!-- 3. Clean macOS/HyperOS-inspired Center Square (152 × 152 DIP, CornerRadius=18) -->
-                <StackPanel
-                    x:Name="CenterSquareLayout"
-                    Spacing="14"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Grid Width="52" Height="52" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <FontIcon
-                            x:Name="SquareGlyph"
-                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                            FontSize="42"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-                        <Border
-                            x:Name="SquareSvgHost"
-                            Width="52"
-                            Height="52"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed" />
-                    </Grid>
-
-                    <TextBlock
-                        x:Name="SquareLabel"
-                        MaxWidth="128"
+                        MaxWidth="156"
                         MaxLines="2"
                         TextWrapping="Wrap"
                         FontFamily="Segoe UI Variable Text, Segoe UI"
-                        Typography.NumeralAlignment="Tabular"
-                        FontSize="13.5"
-                        FontWeight="SemiBold"
+                        FontSize="15"
+                        FontWeight="Normal"
+                        Foreground="#FFFFFF"
                         TextAlignment="Center"
                         HorizontalAlignment="Center"
-                        TextTrimming="CharacterEllipsis" />
+                        TextTrimming="CharacterEllipsis"
+                        Visibility="Collapsed" />
 
-                    <!-- Thick rounded filled pill bar (no circle thumb) for Backlight in Center mode -->
+                    <!-- Thumb-less rounded pill bar (Keyboard Backlight) -->
                     <Border
-                        x:Name="SquareBarTrack"
-                        Width="112"
-                        Height="8"
-                        CornerRadius="4"
+                        x:Name="BarTrack"
+                        Width="104"
+                        Height="6"
+                        CornerRadius="3"
+                        Background="#48FFFFFF"
                         HorizontalAlignment="Center"
                         Visibility="Collapsed">
                         <Border
-                            x:Name="SquareBarFill"
-                            Height="8"
+                            x:Name="BarFill"
                             Width="0"
-                            CornerRadius="4"
+                            Height="6"
+                            CornerRadius="3"
+                            Background="#FFFFFF"
                             HorizontalAlignment="Left" />
                     </Border>
-                </StackPanel>
-
-                <!-- 4. Legacy Side-Bezel Vertical Pill (Left / Right) -->
-                <StackPanel
-                    x:Name="VerticalLayout"
-                    Spacing="4"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed">
-                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <FontIcon
-                            x:Name="VertGlyphIcon"
-                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                            FontSize="20"
-                            HorizontalAlignment="Center" />
-                        <Border
-                            x:Name="VertSvgHost"
-                            Width="24"
-                            Height="24"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed" />
-                    </Grid>
-                    <TextBlock
-                        x:Name="VertLabel"
-                        MaxWidth="96"
-                        FontFamily="Segoe UI Variable Text, Segoe UI"
-                        Typography.NumeralAlignment="Tabular"
-                        FontSize="11.5"
-                        FontWeight="SemiBold"
-                        TextAlignment="Center"
-                        HorizontalAlignment="Center"
-                        TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
         </Border>

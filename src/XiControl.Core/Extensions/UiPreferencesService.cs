@@ -31,7 +31,8 @@ public sealed record UiPreferencesSnapshot(
     bool OsdScrollLockEnabled = true,
     bool OsdExternalLockWatcher = true,
     bool OsdExternalMicWatcher = true,
-    ImmutableArray<string>? OsdDisabledCategories = null);
+    ImmutableArray<string>? OsdDisabledCategories = null,
+    bool OsdEnabled = true);
 
 /// <summary>
 /// Thread-safe single-writer authority for Mi Manager UI-owned preferences (<c>extensions.json</c>),
@@ -290,6 +291,7 @@ public sealed class UiPreferencesService
 
     public bool MonitorAlwaysOnTop => Current.MonitorAlwaysOnTop;
     public int MonitorIntervalMs => Current.MonitorIntervalMs;
+    public bool OsdEnabled => Current.OsdEnabled;
     public bool OsdCenteredStatusCards => Current.OsdCenteredStatusCards;
     public string OsdMonitorMode => Current.OsdMonitorMode;
     public bool OsdScrollLockEnabled => Current.OsdScrollLockEnabled;
@@ -301,6 +303,19 @@ public sealed class UiPreferencesService
         var disabled = Current.OsdDisabledCategories;
         if (disabled is null || disabled.Value.IsDefaultOrEmpty) return true;
         return !disabled.Value.Any(c => string.Equals(c, categoryId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public void SetOsdEnabled(bool enabled)
+    {
+        UiPreferencesSnapshot next;
+        lock (_gate)
+        {
+            if (_cfg.OsdEnabled == enabled) return;
+            _cfg.OsdEnabled = enabled;
+            _cfg.Save();
+            next = _current = BuildSnapshot(_cfg);
+        }
+        Changed?.Invoke(next);
     }
 
     public void SetOsdCenteredStatusCards(bool enabled)
@@ -643,5 +658,6 @@ public sealed class UiPreferencesService
         OsdScrollLockEnabled: cfg.OsdScrollLockEnabled,
         OsdExternalLockWatcher: cfg.OsdExternalLockWatcher,
         OsdExternalMicWatcher: cfg.OsdExternalMicWatcher,
-        OsdDisabledCategories: cfg.OsdDisabledCategories is { Count: > 0 } dc ? [.. dc] : null);
+        OsdDisabledCategories: cfg.OsdDisabledCategories is { Count: > 0 } dc ? [.. dc] : null,
+        OsdEnabled: cfg.OsdEnabled);
 }

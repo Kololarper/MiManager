@@ -25,34 +25,73 @@ internal static class SystemHubPage
         // Startup & diagnostics
         stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.sec.startup")));
         bool autoStartUpdating = false;
+        bool hwOnlyUpdating = false;
         ToggleSwitch? autoStartSwitch = null;
+        ToggleSwitch? hwOnlySwitch = null;
+
+        void SyncAutoStartSwitches(bool enabled, bool hardwareOnly)
+        {
+            try
+            {
+                autoStartUpdating = true;
+                if (autoStartSwitch?.Tag is Action<bool> setAuto) setAuto(enabled);
+                else if (autoStartSwitch is not null) autoStartSwitch.IsOn = enabled;
+
+                hwOnlyUpdating = true;
+                if (hwOnlySwitch?.Tag is Action<bool> setHw) setHw(hardwareOnly);
+                else if (hwOnlySwitch is not null) hwOnlySwitch.IsOn = hardwareOnly;
+                if (hwOnlySwitch is not null) hwOnlySwitch.IsEnabled = enabled;
+            }
+            catch { /* unloaded */ }
+            finally
+            {
+                autoStartUpdating = false;
+                hwOnlyUpdating = false;
+            }
+        }
+
         autoStartSwitch = Win11Ui.Switch(st.IsAutoStartEnabled, on =>
         {
             if (autoStartUpdating) return;
+            bool hwOnly = hwOnlySwitch?.IsOn ?? st.IsAutoStartHardwareOnly;
             _ = Task.Run(async () =>
             {
-                await ctx.Backend.ExecuteAsync(new SetAutoStartCommand(on)).ConfigureAwait(false);
-                bool actual = ctx.Store.Current.State.IsAutoStartEnabled;
+                await ctx.Backend.ExecuteAsync(new SetAutoStartCommand(on, hwOnly)).ConfigureAwait(false);
+                var cur = ctx.Store.Current.State;
                 autoStartSwitch?.DispatcherQueue.TryEnqueue(() =>
                 {
                     if (Volatile.Read(ref disposed) != 0) return;
-                    try
-                    {
-                        autoStartUpdating = true;
-                        if (autoStartSwitch.Tag is Action<bool> setSilently) setSilently(actual);
-                        else autoStartSwitch.IsOn = actual;
-                    }
-                    catch { /* unloaded */ }
-                    finally { autoStartUpdating = false; }
+                    SyncAutoStartSwitches(cur.IsAutoStartEnabled, cur.IsAutoStartHardwareOnly);
                 });
             });
         });
 
+        hwOnlySwitch = Win11Ui.Switch(st.IsAutoStartHardwareOnly, hwOnly =>
+        {
+            if (hwOnlyUpdating) return;
+            bool enabled = autoStartSwitch?.IsOn ?? st.IsAutoStartEnabled;
+            _ = Task.Run(async () =>
+            {
+                await ctx.Backend.ExecuteAsync(new SetAutoStartCommand(enabled, hwOnly)).ConfigureAwait(false);
+                var cur = ctx.Store.Current.State;
+                hwOnlySwitch?.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (Volatile.Read(ref disposed) != 0) return;
+                    SyncAutoStartSwitches(cur.IsAutoStartEnabled, cur.IsAutoStartHardwareOnly);
+                });
+            });
+        });
+        hwOnlySwitch.IsEnabled = st.IsAutoStartEnabled;
+
         var startMenuSwitch = Win11Ui.Switch(st.IsStartMenuShortcutPresent, on => _ = ctx.Backend.ExecuteAsync(new SetStartMenuShortcutCommand(on)));
         var logSwitch = Win11Ui.Switch(cfg.DiagnosticLoggingEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetDiagnosticLoggingCommand(on)));
 
-        stack.Children.Add(Win11Ui.Card(Loc.T("settings.autostart"), Loc.T("settings.autostart.desc"),
+        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.sys.autostart.title"), ForkLoc.T("ext.sys.autostart.desc"),
             autoStartSwitch, FluentRegularIcon.Power));
+        var hwOnlyCard = Win11Ui.Card(ForkLoc.T("ext.sys.autostart.hwonly"), ForkLoc.T("ext.sys.autostart.hwonly.desc"),
+            hwOnlySwitch, FluentRegularIcon.WrenchScrewdriver);
+        hwOnlyCard.Margin = new Thickness(24, -4, 0, 0);
+        stack.Children.Add(hwOnlyCard);
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.startmenu"), ForkLoc.T("ext.sys.startmenu.desc"),
             startMenuSwitch,
             FluentRegularIcon.Apps));
@@ -77,8 +116,8 @@ internal static class SystemHubPage
             dq.TryEnqueue(() =>
             {
                 if (Volatile.Read(ref disposed) != 0) return;
-                if (!autoStartUpdating && autoStartSwitch.Tag is Action<bool> setAuto)
-                    setAuto(next.State.IsAutoStartEnabled);
+                if (!autoStartUpdating && !hwOnlyUpdating)
+                    SyncAutoStartSwitches(next.State.IsAutoStartEnabled, next.State.IsAutoStartHardwareOnly);
                 if (startMenuSwitch.Tag is Action<bool> setSm)
                     setSm(next.State.IsStartMenuShortcutPresent);
                 if (logSwitch.Tag is Action<bool> setLog)
