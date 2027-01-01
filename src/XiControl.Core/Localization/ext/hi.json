@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "हार्डवेयर कुंजी और स्थिति बदलने पर बीच में न्यूनतम डार्क ओवरले दिखाएं।",
     "ext.osd.simple.sub":  "चुनें कि ऑन-स्क्रीन ओवरले दिखाई दें और कौन से प्रकार दिखें",
     "ext.osd.type.mic":  "माइक्रोफ़ोन म्यूट",
-    "ext.osd.type.touch":  "टचपैड और टचस्क्रीन"
+    "ext.osd.type.touch":  "टचपैड और टचस्क्रीन",
+    "ext.osd.fnlock.on":  "फ़ंक्शन कुंजियाँ",
+    "ext.osd.fnlock.off":  "मल्टीमीडिया कुंजियाँ",
+    "ext.display.panel.custom":  "Your own profiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vivid",
+    "ext.display.panel.coding":  "Coding",
+    "ext.display.panel.import":  "Import profile…",
+    "ext.display.panel.eyecare":  "Eye Care",
+    "ext.display.panel.group":  "Panel profiles",
+    "ext.display.panel.native":  "Native (Default)",
+    "ext.display.panel.mode":  "Screen mode",
+    "ext.display.panel.desc":  "Hardware 3D LUT color mode via Intel IGCL",
+    "ext.display.panel.openfolder":  "Open folder",
+    "ext.display.panel.reading":  "Reading (eBook)",
+    "ext.display.panel.note":  "Due to licensing restrictions, Mi Manager cannot bundle Xiaomi\u0027s calibration files. Follow the instructions on GitHub to import your own .m3d / .icc profiles from your laptop.",
+    "ext.display.panel.guide":  "GitHub guide"
 }

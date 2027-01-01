@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "Affiche des indicateurs sombres minimalistes au centre lors des changements matériels.",
     "ext.osd.simple.sub":  "Choisissez si les indicateurs à l\u0027écran s\u0027affichent et quels types activer",
     "ext.osd.type.mic":  "Coupure du microphone",
-    "ext.osd.type.touch":  "Pavé tactile et écran tactile"
+    "ext.osd.type.touch":  "Pavé tactile et écran tactile",
+    "ext.osd.fnlock.on":  "Touches de fonction",
+    "ext.osd.fnlock.off":  "Touches multimédias",
+    "ext.display.panel.custom":  "Vos propres profils (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vif",
+    "ext.display.panel.coding":  "Codage",
+    "ext.display.panel.import":  "Importer un profil…",
+    "ext.display.panel.eyecare":  "Protection oculaire",
+    "ext.display.panel.group":  "Profils d\u0027écran",
+    "ext.display.panel.native":  "Natif (par défaut)",
+    "ext.display.panel.mode":  "Mode d\u0027affichage",
+    "ext.display.panel.desc":  "Mode couleur 3D LUT matériel via Intel IGCL",
+    "ext.display.panel.openfolder":  "Ouvrir le dossier",
+    "ext.display.panel.reading":  "Lecture (eBook)",
+    "ext.display.panel.note":  "En raison des restrictions de licence, Mi Manager ne peut pas intégrer les fichiers de calibrage Xiaomi. Suivez les instructions sur GitHub pour importer vos propres profils .m3d / .icc.",
+    "ext.display.panel.guide":  "Guide GitHub"
 }

@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "Muestra avisos oscuros minimalistas centrados al cambiar teclas o estados de hardware.",
     "ext.osd.simple.sub":  "Elige si aparecen las notificaciones en pantalla y qué tipos mostrar",
     "ext.osd.type.mic":  "Silencio del micrófono",
-    "ext.osd.type.touch":  "Panel táctil y pantalla táctil"
+    "ext.osd.type.touch":  "Panel táctil y pantalla táctil",
+    "ext.osd.fnlock.on":  "Teclas de función",
+    "ext.osd.fnlock.off":  "Teclas multimedia",
+    "ext.display.panel.custom":  "Tus propios perfiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vívido",
+    "ext.display.panel.coding":  "Programación",
+    "ext.display.panel.import":  "Importar perfil…",
+    "ext.display.panel.eyecare":  "Cuidado ocular",
+    "ext.display.panel.group":  "Perfiles de panel",
+    "ext.display.panel.native":  "Nativo (predeterminado)",
+    "ext.display.panel.mode":  "Modo de pantalla",
+    "ext.display.panel.desc":  "Modo de color 3D LUT por hardware mediante Intel IGCL",
+    "ext.display.panel.openfolder":  "Abrir carpeta",
+    "ext.display.panel.reading":  "Lectura (eBook)",
+    "ext.display.panel.note":  "Debido a restricciones de licencia, Mi Manager no puede incluir los archivos de calibración de Xiaomi. Sigue las instrucciones en GitHub para importar tus propios perfiles .m3d / .icc desde tu portátil.",
+    "ext.display.panel.guide":  "Guía en GitHub"
 }

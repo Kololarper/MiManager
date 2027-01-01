@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "Show minimal centred dark overlays when hardware keys and states change.",
     "ext.osd.simple.sub":  "Choose whether on-screen overlays appear and which types to show",
     "ext.osd.type.mic":  "Microphone mute",
-    "ext.osd.type.touch":  "Touchpad \u0026 touchscreen"
+    "ext.osd.type.touch":  "Touchpad \u0026 touchscreen",
+    "ext.osd.fnlock.on":  "Function keys",
+    "ext.osd.fnlock.off":  "Multimedia keys",
+    "ext.display.panel.custom":  "Your own profiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vivid",
+    "ext.display.panel.coding":  "Coding",
+    "ext.display.panel.import":  "Import profile…",
+    "ext.display.panel.eyecare":  "Eye Care",
+    "ext.display.panel.group":  "Panel profiles",
+    "ext.display.panel.native":  "Native (Default)",
+    "ext.display.panel.mode":  "Screen mode",
+    "ext.display.panel.desc":  "Hardware 3D LUT color mode via Intel IGCL",
+    "ext.display.panel.openfolder":  "Open folder",
+    "ext.display.panel.reading":  "Reading (eBook)",
+    "ext.display.panel.note":  "Due to licensing restrictions, Mi Manager cannot bundle Xiaomi\u0027s calibration files. Follow the instructions on GitHub to import your own .m3d / .icc profiles from your laptop.",
+    "ext.display.panel.guide":  "GitHub guide"
 }

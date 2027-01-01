@@ -86,12 +86,14 @@ internal static class SystemHubPage
         var startMenuSwitch = Win11Ui.Switch(st.IsStartMenuShortcutPresent, on => _ = ctx.Backend.ExecuteAsync(new SetStartMenuShortcutCommand(on)));
         var logSwitch = Win11Ui.Switch(cfg.DiagnosticLoggingEnabled, on => _ = ctx.Backend.ExecuteAsync(new SetDiagnosticLoggingCommand(on)));
 
-        stack.Children.Add(Win11Ui.Card(ForkLoc.T("ext.sys.autostart.title"), ForkLoc.T("ext.sys.autostart.desc"),
-            autoStartSwitch, FluentRegularIcon.Power));
-        var hwOnlyCard = Win11Ui.Card(ForkLoc.T("ext.sys.autostart.hwonly"), ForkLoc.T("ext.sys.autostart.hwonly.desc"),
-            hwOnlySwitch, FluentRegularIcon.WrenchScrewdriver);
-        hwOnlyCard.Margin = new Thickness(24, -4, 0, 0);
-        stack.Children.Add(hwOnlyCard);
+        var autoStartExpander = Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.sys.autostart.title"),
+            ForkLoc.T("ext.sys.autostart.desc"),
+            autoStartSwitch,
+            [Win11Ui.ChildCard(ForkLoc.T("ext.sys.autostart.hwonly"), ForkLoc.T("ext.sys.autostart.hwonly.desc"), hwOnlySwitch)],
+            FluentRegularIcon.Power,
+            isExpanded: st.IsAutoStartEnabled);
+        stack.Children.Add(autoStartExpander);
         stack.Children.Add(Win11Ui.Card(Loc.T("settings.startmenu"), ForkLoc.T("ext.sys.startmenu.desc"),
             startMenuSwitch,
             FluentRegularIcon.Apps));

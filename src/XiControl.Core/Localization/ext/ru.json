@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "Показывать лаконичные тёмные индикаторы по центру экрана при изменении клавиш и состояний.",
     "ext.osd.simple.sub":  "Выберите, показывать ли экранные индикаторы и какие именно",
     "ext.osd.type.mic":  "Отключение микрофона",
-    "ext.osd.type.touch":  "Тачпад и сенсорный экран"
+    "ext.osd.type.touch":  "Тачпад и сенсорный экран",
+    "ext.osd.fnlock.on":  "Функциональные клавиши",
+    "ext.osd.fnlock.off":  "Мультимедийные клавиши",
+    "ext.display.panel.custom":  "Собственные профили (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Яркий",
+    "ext.display.panel.coding":  "Код",
+    "ext.display.panel.import":  "Импорт профиля…",
+    "ext.display.panel.eyecare":  "Защита глаз",
+    "ext.display.panel.group":  "Профили экрана",
+    "ext.display.panel.native":  "Стандартный",
+    "ext.display.panel.mode":  "Режим экрана",
+    "ext.display.panel.desc":  "Аппаратный цветовой режим 3D LUT через Intel IGCL",
+    "ext.display.panel.openfolder":  "Открыть папку",
+    "ext.display.panel.reading":  "Чтение (eBook)",
+    "ext.display.panel.note":  "Из-за лицензионных ограничений Mi Manager не может включать файлы калибровки Xiaomi. Следуйте инструкциям на GitHub, чтобы импортировать собственные профили .m3d / .icc.",
+    "ext.display.panel.guide":  "Инструкция на GitHub"
 }

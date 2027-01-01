@@ -41,6 +41,8 @@ public sealed record CapabilitiesSnapshot
     public bool HasAmbientLightSensor { get; init; }
     public bool HasBrightnessControl { get; init; }
     public bool HasNpuTelemetry { get; init; }
+    public string PanelId { get; init; } = "";
+    public bool HasPanel3DLut { get; init; }
     public ImmutableArray<int> ChargeCarePresets { get; init; } = [80, 70, 60, 50, 40];
     public ImmutableArray<int> SupportedRefreshRatesHz { get; init; } = [];
     public ImmutableArray<LanguageOption> AvailableLanguages { get; init; } = [];
@@ -99,6 +101,7 @@ public sealed record HardwareStateSnapshot
     public bool? IsTouchscreenEnabled { get; init; }
     public bool IsAutoStartEnabled { get; init; }
     public bool IsAutoStartHardwareOnly { get; init; }
+    public string ActivePanelProfile { get; init; } = "native";
     public bool IsStartMenuShortcutPresent { get; init; }
     public TouchpadHapticsSnapshot? TouchpadHaptics { get; init; }
     public ImmutableArray<OemServiceSnapshot> OemServices { get; init; } = [];

@@ -125,3 +125,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-installer.ps1
 - Original project, hardware protocol research, WMI/Win32 backend, SVG assets, and core design by **[Oksion/XiControl](https://github.com/Oksion/XiControl)** — **[Support Oksion on Buy Me a Coffee ☕](https://buymeacoffee.com/3CLiAI1)**.
 - UI icons from **[Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)** (MIT License) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - Mi Manager is unofficial and not affiliated with Xiaomi or Microsoft.
+
+## Panel Profiles
+
+Mi Manager supports hardware-accelerated `17×17×17` 3D LUT screen modes (`.m3d`) via Intel IGCL (`ControlLib.dll`) and standard `.icc`/`.icm` color profiles via Windows Color System (`mscms.dll`).
+
+### Built-in Modes
+Out of the box, Mi Manager includes clean mathematical presets (**Native**, **Eye Care**, **Reading (eBook)**, **Coding**, and **Vivid**) that require no external files.
+
+### Using Xiaomi's Original Profiles (Personal Use)
+Due to licensing restrictions, Mi Manager **cannot** bundle Xiaomi's proprietary calibration files (`.m3d` / `.icc`). If you already own a Xiaomi/Redmi laptop with Xiaomi PC Manager:
+
+1. **Automatic detection:** If Xiaomi PC Manager is installed on your laptop, Mi Manager automatically checks `C:\Program Files\MI\XiaomiPCManager\modules\svrc\icc\` and matches files to your display's EDID panel ID (e.g., `EBOOK_EDO4503.m3d`, `Protect01_SDR_EDO4503.m3d`, `Coding.m3d`).
+2. **Manual import:** Open **Settings → Display → Panel profiles**, click **Import profile…**, and select your `.m3d`, `.icc`, or `.icm` files (or click **Open folder** to drop them into `%APPDATA%\Mi Manager\PanelProfiles\`).

@@ -60,6 +60,7 @@ internal sealed class XiControlHost : IDisposable
     private (BatteryReport report, long at)? _batteryCache;
     private bool _lastOnline;
     private bool _locked;
+    private bool _miInstantPressHandled;
     private PerfMode? _shownMode;
     private long _lastEcoEnterTick;
     private int _controllerShutdownDone;
@@ -234,9 +235,9 @@ internal sealed class XiControlHost : IDisposable
         _mi = new MiButtonGesture(holdMs: _cfg.MiHoldMs, doubleClickMs: _cfg.MiDoubleClickMs)
         {
             Click = () => RunAction(_cfg.MiClickAction, _cfg.MiClickCommand),
-            DoubleClick = () => RunAction(_cfg.MiDoubleAction, _cfg.MiDoubleCommand),
+            DoubleClick = null,
             Hold = () => RunAction(_cfg.MiHoldAction, _cfg.MiHoldCommand),
-            DoubleEnabled = () => !IsNone(_cfg.MiDoubleAction),
+            DoubleEnabled = () => false,
             HoldEnabled = () => !IsNone(_cfg.MiHoldAction),
         };
 
@@ -673,6 +674,13 @@ internal sealed class XiControlHost : IDisposable
         if (_disposed) return;
         switch (KeyMap.FromConfig(_cfg).Kind(code))
         {
+            case KeyKind.MiDown when IsNone(_cfg.MiHoldAction):
+                _miInstantPressHandled = true;
+                RunAction(_cfg.MiClickAction, _cfg.MiClickCommand);
+                return;
+            case KeyKind.MiUp when _miInstantPressHandled:
+                _miInstantPressHandled = false;
+                return;
             case KeyKind.Projection when value == 0 && _customActions.TryRun(_cfg.ProjKeyAction, _cfg.ProjKeyCommand):
                 return;
             case KeyKind.Ai when _customActions.TryRun(_cfg.AiKeyAction, _cfg.AiKeyCommand):
@@ -771,7 +779,10 @@ internal sealed class XiControlHost : IDisposable
     private void WeakChargerOsd()
     {
         Log.Write("Key: firmware reported weak power adapter");
-        if (_cfg.ChargerWattsOsd) _ui.FlashOsd(OsdKind.Error, Loc.T("osd.charger.weak"));
+        if (_cfg.ChargerWattsOsd)
+            _ui.FlashOsd(OsdKind.Error, Loc.T("osd.charger.weak"));
+        else
+            _ui.ShowToast(8_000, "Mi Manager", Loc.T("osd.charger.weak"), ToastSeverity.Warning);
     }
 
     private void OnPerformanceKey(byte value)
@@ -935,16 +946,27 @@ internal sealed class XiControlHost : IDisposable
                 UiDispatcher.Post(() =>
                 {
                     if (_disposed) return;
-                    var badge = ChargeBadge.None;
-                    string? note = null;
-                    if (_cfg.ChargerWattsOsd)
+                    bool isWeak = _cfg.WeakChargerWatts > 0 && watts > 0 && watts < _cfg.WeakChargerWatts;
+
+                    // When charging OSD is disabled, stay silent unless the charger is under the user's weak-charger limit,
+                    // in which case warn via a standard Windows notification (not an OSD).
+                    if (!_cfg.ChargerWattsOsd)
                     {
-                        if (watts == 0) { badge = ChargeBadge.NoPd; note = Loc.T("osd.charger.nopd"); }
-                        else
+                        if (isWeak)
                         {
-                            note = Loc.T("osd.charger.watts", watts);
-                            if (_cfg.WeakChargerWatts > 0 && watts < _cfg.WeakChargerWatts) badge = ChargeBadge.Slow;
+                            string msg = $"{Loc.T("osd.charger.weak")} · {Loc.T("osd.charger.watts", watts)}";
+                            _ui.ShowToast(8_000, "Mi Manager", msg, ToastSeverity.Warning);
                         }
+                        return;
+                    }
+
+                    var badge = ChargeBadge.None;
+                    string? note;
+                    if (watts == 0) { badge = ChargeBadge.NoPd; note = Loc.T("osd.charger.nopd"); }
+                    else
+                    {
+                        note = Loc.T("osd.charger.watts", watts);
+                        if (isWeak) badge = ChargeBadge.Slow;
                     }
 
                     if (_cfg.TravelMode)

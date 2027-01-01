@@ -583,7 +583,7 @@ internal sealed class NamedPipeHardwareBackend : IHardwareBackend
     private long NextRequestId() => Interlocked.Increment(ref _nextRequestId);
 
     private static string GetClientVersion() =>
-        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.5";
+        typeof(NamedPipeHardwareBackend).Assembly.GetName().Version?.ToString(3) ?? "0.11.6";
 
     public async ValueTask DisposeAsync()
     {

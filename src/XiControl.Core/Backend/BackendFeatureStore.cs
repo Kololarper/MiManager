@@ -11,6 +11,7 @@ internal sealed record BackendFeatureState
     public bool FiveFingerPinchScreenshot { get; init; } = true;
     public string TouchpadEdgeSliderModifier { get; init; } = "none";
     public bool AutoStartHardwareOnly { get; init; }
+    public string ActivePanelProfile { get; init; } = "native";
     public bool ImportedFromForkConfig { get; init; }
 }
 
@@ -53,6 +54,11 @@ internal sealed class BackendFeatureStore
     public bool AutoStartHardwareOnly
     {
         get { lock (_gate) return _state.AutoStartHardwareOnly; }
+    }
+
+    public string ActivePanelProfile
+    {
+        get { lock (_gate) return _state.ActivePanelProfile ?? "native"; }
     }
 
     public BackendFeatureStore(string? path = null)
@@ -137,6 +143,20 @@ internal sealed class BackendFeatureStore
             if (_state.AutoStartHardwareOnly == hardwareOnly && _state.ImportedFromForkConfig)
                 return;
             var next = _state with { AutoStartHardwareOnly = hardwareOnly, ImportedFromForkConfig = true };
+            if (SaveCore(_path, next))
+                _state = next;
+        }
+    }
+
+    public void SetActivePanelProfile(string profileId)
+    {
+        string normalized = string.IsNullOrWhiteSpace(profileId) ? "native" : profileId.Trim();
+        lock (_gate)
+        {
+            if (string.Equals(_state.ActivePanelProfile, normalized, StringComparison.OrdinalIgnoreCase)
+                && _state.ImportedFromForkConfig)
+                return;
+            var next = _state with { ActivePanelProfile = normalized, ImportedFromForkConfig = true };
             if (SaveCore(_path, next))
                 _state = next;
         }

@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "Donanım tuşları ve durumları değiştiğinde ortada sade koyu göstergeler göster.",
     "ext.osd.simple.sub":  "Ekran üstü göstergelerin görünüp görünmeyeceğini ve hangi türlerin gösterileceğini seçin",
     "ext.osd.type.mic":  "Mikrofon sessize alma",
-    "ext.osd.type.touch":  "Dokunmatik yüzey ve ekran"
+    "ext.osd.type.touch":  "Dokunmatik yüzey ve ekran",
+    "ext.osd.fnlock.on":  "İşlev tuşları",
+    "ext.osd.fnlock.off":  "Multimedya tuşları",
+    "ext.display.panel.custom":  "Your own profiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vivid",
+    "ext.display.panel.coding":  "Coding",
+    "ext.display.panel.import":  "Import profile…",
+    "ext.display.panel.eyecare":  "Eye Care",
+    "ext.display.panel.group":  "Panel profiles",
+    "ext.display.panel.native":  "Native (Default)",
+    "ext.display.panel.mode":  "Screen mode",
+    "ext.display.panel.desc":  "Hardware 3D LUT color mode via Intel IGCL",
+    "ext.display.panel.openfolder":  "Open folder",
+    "ext.display.panel.reading":  "Reading (eBook)",
+    "ext.display.panel.note":  "Due to licensing restrictions, Mi Manager cannot bundle Xiaomi\u0027s calibration files. Follow the instructions on GitHub to import your own .m3d / .icc profiles from your laptop.",
+    "ext.display.panel.guide":  "GitHub guide"
 }

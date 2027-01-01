@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "在硬體按鍵或狀態變更時，於螢幕中央顯示簡約深色提示。",
     "ext.osd.simple.sub":  "選擇是否顯示螢幕提示以及要顯示的類型",
     "ext.osd.type.mic":  "麥克風靜音",
-    "ext.osd.type.touch":  "觸控板與觸控螢幕"
+    "ext.osd.type.touch":  "觸控板與觸控螢幕",
+    "ext.osd.fnlock.on":  "功能鍵",
+    "ext.osd.fnlock.off":  "多媒體鍵",
+    "ext.display.panel.custom":  "Your own profiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vivid",
+    "ext.display.panel.coding":  "Coding",
+    "ext.display.panel.import":  "Import profile…",
+    "ext.display.panel.eyecare":  "Eye Care",
+    "ext.display.panel.group":  "Panel profiles",
+    "ext.display.panel.native":  "Native (Default)",
+    "ext.display.panel.mode":  "Screen mode",
+    "ext.display.panel.desc":  "Hardware 3D LUT color mode via Intel IGCL",
+    "ext.display.panel.openfolder":  "Open folder",
+    "ext.display.panel.reading":  "Reading (eBook)",
+    "ext.display.panel.note":  "Due to licensing restrictions, Mi Manager cannot bundle Xiaomi\u0027s calibration files. Follow the instructions on GitHub to import your own .m3d / .icc profiles from your laptop.",
+    "ext.display.panel.guide":  "GitHub guide"
 }

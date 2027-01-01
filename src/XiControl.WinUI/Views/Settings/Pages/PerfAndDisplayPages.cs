@@ -780,6 +780,107 @@ internal static class PerfAndDisplayPages
             FluentRegularIcon.Color,
             () => DesktopLaunchService.OpenWindowsSettings("ms-settings:display")));
 
+        // Panel Profiles (Hardware 3D LUT via Intel IGCL + optional user-imported .m3d/.icc)
+        stack.Children.Add(Win11Ui.SectionHeader(ForkLoc.T("ext.display.panel.group")));
+        var discoveredProfiles = XiControl.SystemIntegration.PanelProfileEngine.DiscoverProfiles(caps.PanelId).ToList();
+        var profileCombo = new ComboBox { MinWidth = Win11Ui.ComboStandardWidth };
+        bool suppressProfileEvt = false;
+
+        void PopulateProfiles(string selectedId)
+        {
+            suppressProfileEvt = true;
+            profileCombo.Items.Clear();
+            discoveredProfiles = XiControl.SystemIntegration.PanelProfileEngine.DiscoverProfiles(caps.PanelId).ToList();
+            int selIdx = 0;
+            for (int i = 0; i < discoveredProfiles.Count; i++)
+            {
+                var p = discoveredProfiles[i];
+                string label = p.SourceKind switch
+                {
+                    "xiaomi" => $"{p.DisplayName} (Xiaomi)",
+                    "local" => $"{p.DisplayName} (Local)",
+                    _ => p.Id switch
+                    {
+                        "native" => ForkLoc.T("ext.display.panel.native"),
+                        "eyecare" => ForkLoc.T("ext.display.panel.eyecare"),
+                        "reading" => ForkLoc.T("ext.display.panel.reading"),
+                        "coding" => ForkLoc.T("ext.display.panel.coding"),
+                        "vivid" => ForkLoc.T("ext.display.panel.vivid"),
+                        _ => p.DisplayName,
+                    },
+                };
+                profileCombo.Items.Add(label);
+                if (string.Equals(p.Id, selectedId, StringComparison.OrdinalIgnoreCase))
+                    selIdx = i;
+            }
+            profileCombo.SelectedIndex = selIdx;
+            suppressProfileEvt = false;
+        }
+
+        PopulateProfiles(st.ActivePanelProfile);
+        profileCombo.SelectionChanged += (_, _) =>
+        {
+            if (suppressProfileEvt || profileCombo.SelectedIndex < 0 || profileCombo.SelectedIndex >= discoveredProfiles.Count)
+                return;
+            var chosen = discoveredProfiles[profileCombo.SelectedIndex];
+            _ = ctx.Backend.ExecuteAsync(new SetPanelProfileCommand(chosen.Id));
+        };
+
+        var panelActionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var importProfileBtn = new Button { Content = ForkLoc.T("ext.display.panel.import") };
+        importProfileBtn.Click += async (_, _) =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                picker.FileTypeFilter.Add(".m3d");
+                picker.FileTypeFilter.Add(".icc");
+                picker.FileTypeFilter.Add(".icm");
+                if (stack.XamlRoot?.ContentIslandEnvironment?.AppWindowId is { } winId)
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, Microsoft.UI.Win32Interop.GetWindowFromWindowId(winId));
+                var picked = await picker.PickSingleFileAsync();
+                if (picked is null) return;
+                string? imported = XiControl.SystemIntegration.PanelProfileEngine.ImportProfileFile(picked.Path);
+                if (imported is null) return;
+                if (imported.EndsWith(".m3d", StringComparison.OrdinalIgnoreCase))
+                {
+                    string newId = $"file:{imported}";
+                    PopulateProfiles(newId);
+                    _ = ctx.Backend.ExecuteAsync(new SetPanelProfileCommand(newId));
+                }
+                else
+                {
+                    XiControl.SystemIntegration.PanelProfileEngine.InstallAndApplyColorProfile(imported);
+                }
+            }
+            catch { /* picker cancelled or unavailable */ }
+        };
+        var openProfilesDirBtn = new Button { Content = ForkLoc.T("ext.display.panel.openfolder") };
+        openProfilesDirBtn.Click += (_, _) =>
+        {
+            string dir = XiControl.SystemIntegration.PanelProfileEngine.UserProfilesDirectory;
+            Directory.CreateDirectory(dir);
+            DesktopLaunchService.OpenUrl(dir);
+        };
+        var panelGuideBtn = new Button { Content = ForkLoc.T("ext.display.panel.guide") };
+        panelGuideBtn.Click += (_, _) =>
+            DesktopLaunchService.OpenUrl("https://github.com/Kololarper/MiManager#panel-profiles");
+        panelActionRow.Children.Add(importProfileBtn);
+        panelActionRow.Children.Add(openProfilesDirBtn);
+        panelActionRow.Children.Add(panelGuideBtn);
+
+        string panelDesc = !string.IsNullOrWhiteSpace(caps.PanelId)
+            ? $"Panel {caps.PanelId} · {(caps.HasPanel3DLut ? "Intel IGCL 3D LUT" : "IGCL unavailable")}"
+            : ForkLoc.T("ext.display.panel.desc");
+
+        stack.Children.Add(Win11Ui.ExpanderCard(
+            ForkLoc.T("ext.display.panel.mode"),
+            panelDesc,
+            profileCombo,
+            [Win11Ui.ChildCard(ForkLoc.T("ext.display.panel.custom"), ForkLoc.T("ext.display.panel.note"), panelActionRow)],
+            FluentRegularIcon.Color,
+            isExpanded: false));
+
         // Refresh Rate Section
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.hz.group")));
         var initHzState = caps.FeatureCapabilities is { } hzCaps

@@ -6,6 +6,7 @@ obj/
 TestResults/
 publish/
 reference/
+_research/
 dist/
 src/MiManager.Installer/Payload/
 src.zip

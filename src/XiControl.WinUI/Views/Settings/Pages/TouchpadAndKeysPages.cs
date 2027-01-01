@@ -444,7 +444,6 @@ internal static class TouchpadAndKeysPages
         };
         stack.Children.Add(miHeader);
         AddSlot("settings.key.mi.click", "settings.key.mi.click.desc", KeySlot.MiClick, c => c.MiClickAction, c => c.MiClickCommand, FluentRegularIcon.TapSingle);
-        AddSlot("settings.key.mi.double", "settings.key.mi.double.desc", KeySlot.MiDouble, c => c.MiDoubleAction, c => c.MiDoubleCommand, FluentRegularIcon.TapDouble);
         AddSlot("settings.key.mi.hold", "settings.key.mi.hold.desc", KeySlot.MiHold, c => c.MiHoldAction, c => c.MiHoldCommand, FluentRegularIcon.Timer);
 
         stack.Children.Add(Win11Ui.SectionHeader(Loc.T("settings.keys.other")));

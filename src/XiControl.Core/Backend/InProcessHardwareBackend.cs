@@ -59,6 +59,9 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
     private bool? _cachedTouchscreenOn;
     private bool _cachedAutoStartOn;
     private bool _cachedAutoStartHardwareOnly;
+    private string _cachedPanelId = "";
+    private bool _cachedHasPanel3DLut;
+    private string _cachedActivePanelProfile = "native";
     private Timer? _powerPollTimer;
     private bool _lastPowerOnline;
     private int _lastPowerBattPct = -1;
@@ -135,6 +138,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
         _cachedEnergySaverOn = _host.EnergySaverSync.CachedEnergySaverOn;
         _cachedAutoStartOn = _host.Controller.AutoStartEnabled;
         _cachedAutoStartHardwareOnly = _host.FeatureStore.AutoStartHardwareOnly;
+        _cachedActivePanelProfile = _host.FeatureStore.ActivePanelProfile;
         _snapshot = BuildSnapshot(
             Interlocked.Increment(ref _revision),
             deferInitialCaps ? SnapshotChangeFlags.State | SnapshotChangeFlags.Config : SnapshotChangeFlags.All);
@@ -226,8 +230,12 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 _cachedAutoStartHardwareOnly = autoState.HardwareOnly;
                 _cachedStartMenuShortcut = startMenu;
                 _host.DeviceState.UpdateAutoStart(autoState.Enabled);
-                if (changed && !_disposed)
-                    PublishSnapshot(SnapshotChangeFlags.State);
+                _cachedPanelId = PanelProfileEngine.ReadInternalPanelId();
+                _cachedHasPanel3DLut = PanelProfileEngine.IsIgclAvailable();
+                if (_cachedHasPanel3DLut && !string.Equals(_cachedActivePanelProfile, PanelProfileEngine.NativeId, StringComparison.OrdinalIgnoreCase))
+                    _ = PanelProfileEngine.ApplyProfile(_cachedActivePanelProfile);
+                if (!_disposed)
+                    PublishSnapshot(SnapshotChangeFlags.Capabilities | SnapshotChangeFlags.State);
             }
             catch (Exception ex) { Log.Ex("InProcessBackend.StartupTasksCheck", ex); }
         }, ct);
@@ -782,6 +790,14 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 flags = SnapshotChangeFlags.State | SnapshotChangeFlags.Config;
                 break;
 
+            case SetPanelProfileCommand c:
+                _host.FeatureStore.SetActivePanelProfile(c.ProfileId);
+                _cachedActivePanelProfile = _host.FeatureStore.ActivePanelProfile;
+                try { PanelProfileEngine.ApplyProfile(_cachedActivePanelProfile); }
+                catch (Exception ex) { Log.Ex("SetPanelProfileCommand", ex); }
+                flags = SnapshotChangeFlags.State;
+                break;
+
             case SetStartMenuShortcutCommand c:
                 AppController.ToggleStartMenu(c.Enabled);
                 _cachedStartMenuShortcut = AppController.StartMenuEnabled;
@@ -1169,6 +1185,8 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
                 HasTouchscreenToggle = _host.Touchscreen.Available,
                 HasAmbientLightSensor = ctrl.AlsAvailable,
                 HasBrightnessControl = _cachedBrightness.HasValue,
+                PanelId = _cachedPanelId,
+                HasPanel3DLut = _cachedHasPanel3DLut,
                 HasNpuTelemetry = NpuLoad.Present,
                 ChargeCarePresets = [.. Mifs.ChargeCarePresets],
                 SupportedRefreshRatesHz = [.. RefreshRate.Supported()],
@@ -1201,6 +1219,7 @@ internal sealed class InProcessHardwareBackend : IHardwareBackend
             IsTouchscreenEnabled = _cachedTouchscreenOn,
             IsAutoStartEnabled = _cachedAutoStartOn,
             IsAutoStartHardwareOnly = _cachedAutoStartHardwareOnly,
+            ActivePanelProfile = _cachedActivePanelProfile,
             IsStartMenuShortcutPresent = _cachedStartMenuShortcut,
             TouchpadHaptics = ctrl.TouchpadHaptics is { } h
                 ? new TouchpadHapticsSnapshot(h.Vibration, h.Pressure, h.Slide)

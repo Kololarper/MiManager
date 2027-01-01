@@ -90,6 +90,7 @@ public enum KeySlot
 [JsonDerivedType(typeof(SetTouchpadHeavyPressCommand), "set_touchpad_heavy_press")]
 [JsonDerivedType(typeof(SetKeyBindingCommand), "set_key_binding")]
 [JsonDerivedType(typeof(SetAutoStartCommand), "set_auto_start")]
+[JsonDerivedType(typeof(SetPanelProfileCommand), "set_panel_profile")]
 [JsonDerivedType(typeof(SetStartMenuShortcutCommand), "set_start_menu_shortcut")]
 [JsonDerivedType(typeof(SetCheckUpdatesEnabledCommand), "set_check_updates_enabled")]
 [JsonDerivedType(typeof(SetDiagnosticLoggingCommand), "set_diagnostic_logging")]
@@ -177,6 +178,7 @@ public sealed record SetKeyBindingCommand(
     string? Command = null,
     bool UpdateCommand = false) : HardwareCommand;
 public sealed record SetAutoStartCommand(bool Enabled, bool? HardwareOnly = null) : HardwareCommand;
+public sealed record SetPanelProfileCommand(string ProfileId) : HardwareCommand;
 public sealed record SetStartMenuShortcutCommand(bool Enabled) : HardwareCommand;
 public sealed record SetCheckUpdatesEnabledCommand(bool Enabled) : HardwareCommand;
 public sealed record SetDiagnosticLoggingCommand(bool Enabled) : HardwareCommand;

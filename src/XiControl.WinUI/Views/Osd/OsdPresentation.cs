@@ -1,3 +1,4 @@
+using XiControl.Extensions;
 using XiControl.Localization;
 using XiControl.Ui;
 
@@ -120,8 +121,8 @@ public static class OsdPresentation
             OsdKind.CapsLockOff => new(OsdCategory.Locks, IdCapsLock, false, "\uE752", OsdGlyphs.CustomGlyph.CapsLockOff, IconOnly: true),
             OsdKind.NumLockOn => new(OsdCategory.Locks, IdNumLock, false, "\uE75F", OsdGlyphs.CustomGlyph.NumLockOn, IconOnly: true),
             OsdKind.NumLockOff => new(OsdCategory.Locks, IdNumLock, false, "\uE75F", OsdGlyphs.CustomGlyph.NumLockOff, IconOnly: true),
-            OsdKind.FnLockOn => new(OsdCategory.Locks, IdFnLock, false, "\uE72E", OsdGlyphs.CustomGlyph.FnLockOn, IconOnly: true),
-            OsdKind.FnLockOff => new(OsdCategory.Locks, IdFnLock, false, "\uE785", OsdGlyphs.CustomGlyph.FnLockOff, IconOnly: true),
+            OsdKind.FnLockOn => new(OsdCategory.Locks, IdFnLock, false, "\uE72E", OsdGlyphs.CustomGlyph.FnLockOn),
+            OsdKind.FnLockOff => new(OsdCategory.Locks, IdFnLock, false, "\uE785", OsdGlyphs.CustomGlyph.FnLockOff),
             OsdKind.WinKeyLockOn => new(OsdCategory.Locks, IdWinKeyLock, false, "\uE72E", OsdGlyphs.CustomGlyph.WinKeyLockOn, IconOnly: true),
             OsdKind.WinKeyLockOff => new(OsdCategory.Locks, IdWinKeyLock, false, "\uE785", OsdGlyphs.CustomGlyph.WinKeyLockOff, IconOnly: true),
 
@@ -156,6 +157,10 @@ public static class OsdPresentation
 
     public static string FormatConciseLabel(OsdKind kind, string title, string? subtitle, ChargeBadge badge)
     {
+        if (kind == OsdKind.FnLockOn)
+            return ForkLoc.T("ext.osd.fnlock.on");
+        if (kind == OsdKind.FnLockOff)
+            return ForkLoc.T("ext.osd.fnlock.off");
         if (kind == OsdKind.BacklightAuto)
             return Loc.T("osd.auto");
         if (kind == OsdKind.BacklightOff && IsBacklightMessage(subtitle))

@@ -314,5 +314,20 @@
     "ext.osd.master.desc":  "하드웨어 키나 상태가 변경될 때 화면 중앙에 미니멀한 다크 오버레이를 표시합니다.",
     "ext.osd.simple.sub":  "화면 오버레이 표시 여부 및 표시할 항목 선택",
     "ext.osd.type.mic":  "마이크 음소거",
-    "ext.osd.type.touch":  "터치패드 및 터치스크린"
+    "ext.osd.type.touch":  "터치패드 및 터치스크린",
+    "ext.osd.fnlock.on":  "기능 키",
+    "ext.osd.fnlock.off":  "멀티미디어 키",
+    "ext.display.panel.custom":  "Your own profiles (.m3d / .icc)",
+    "ext.display.panel.vivid":  "Vivid",
+    "ext.display.panel.coding":  "Coding",
+    "ext.display.panel.import":  "Import profile…",
+    "ext.display.panel.eyecare":  "Eye Care",
+    "ext.display.panel.group":  "Panel profiles",
+    "ext.display.panel.native":  "Native (Default)",
+    "ext.display.panel.mode":  "Screen mode",
+    "ext.display.panel.desc":  "Hardware 3D LUT color mode via Intel IGCL",
+    "ext.display.panel.openfolder":  "Open folder",
+    "ext.display.panel.reading":  "Reading (eBook)",
+    "ext.display.panel.note":  "Due to licensing restrictions, Mi Manager cannot bundle Xiaomi\u0027s calibration files. Follow the instructions on GitHub to import your own .m3d / .icc profiles from your laptop.",
+    "ext.display.panel.guide":  "GitHub guide"
 }
