@@ -68,8 +68,8 @@ public sealed record VerifiedUpdatePackage(
 /// </summary>
 public static class UpdateSignatureVerifier
 {
-    public const string TrustedPublicKeyX = "a89pfN11qsG4iFjrHU/I05x8wZdmcxgzltQxkZUqono=";
-    public const string TrustedPublicKeyY = "hUFKdeRL+EFd0zssbwPdNqZsZWDQfwxVdp/jiQto7v4=";
+    public const string TrustedPublicKeyX = "UFl3uebXHu0cAHN55y1omrN3Cr81zXeLQqObIoO2C2o=";
+    public const string TrustedPublicKeyY = "HmyxGyB8GBpm9zyNI+jsLrCvyHckYNDv/a8TAW/lJPE=";
 
     public static bool VerifyManifestSignature(byte[] manifestBytes, string signatureBase64) =>
         VerifyManifestSignature(manifestBytes, signatureBase64, TrustedPublicKeyX, TrustedPublicKeyY);

@@ -1,6 +1,5 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
 using XiControl.Extensions;
 using XiControl.Ui;
@@ -10,15 +9,17 @@ using XiControl.WinUI.Services;
 namespace XiControl.WinUI.Views.Osd;
 
 /// <summary>
-/// Single centered dark translucent OSD window modeled on classic OEM/macOS status overlays:
-/// - Always dark translucent rounded square (184 × 184 DIP, CornerRadius=22, no border).
+/// Single dark translucent OSD window modeled on classic OEM/macOS status overlays:
+/// - Translucent black-ish rounded square (184 × 184 DIP, CornerRadius=22, no blur, no border).
+/// - Horizontally centered, positioned slightly below center (classic laptop OEM placement).
 /// - Pure monochrome white (#FFFFFF) vector glyphs, labels, and thumb-less pill progress bar.
 /// - Instant spawn (0 ms, alpha 255, NO fade-in, NO slide, NO scale pop) → hold → smooth fade-out.
 /// </summary>
 public sealed partial class OsdOverlayWindow : Window
 {
+    private const double VerticalAnchorFraction = 0.68;
+
     private readonly AppWindow _appWindow;
-    private readonly FluentAcrylicController _acrylic;
     private readonly HwndSlideAnimator _animator;
     private readonly DispatcherTimer _holdTimer = new();
 
@@ -40,10 +41,6 @@ public sealed partial class OsdOverlayWindow : Window
         WindowInterop.MakeBorderlessFlyout(this, noActivate: true, hideDwmBorder: true, clickThrough: true);
         _animator = new HwndSlideAnimator(this, CardBorder);
 
-        // Always dark translucent frosted glass, no border stroke
-        _acrylic = new FluentAcrylicController(this, isDark: true, isOsd: false);
-        _acrylic.SetOpacityScale(0.62);
-
         _holdTimer.Interval = TimeSpan.FromMilliseconds(OsdPresentation.HoldDurationMs);
         _holdTimer.Tick += (_, _) =>
         {
@@ -61,7 +58,7 @@ public sealed partial class OsdOverlayWindow : Window
 
     public void ApplySettings() { /* fixed minimalist HUD */ }
 
-    public void ApplyTheme() { /* always dark translucent with pure white glyphs */ }
+    public void ApplyTheme() { /* always dark translucent black-ish with pure white glyphs */ }
 
     public void Flash(OsdKind kind, string title, string? subtitle = null, ChargeBadge badge = ChargeBadge.None)
     {
@@ -134,15 +131,16 @@ public sealed partial class OsdOverlayWindow : Window
             }
         }
 
-        // Always centered on the active display
+        // Horizontally centered, slightly below center on the active display
         var b = WindowInterop.GetOsdMonitorBounds("active");
         int wPx = (int)Math.Round(OsdPresentation.SquareSizeDip * b.Scale);
         int hPx = (int)Math.Round(OsdPresentation.SquareSizeDip * b.Scale);
         int x = b.WorkArea.Left + (b.WorkArea.Width - wPx) / 2;
-        int y = b.WorkArea.Top + (b.WorkArea.Height - hPx) / 2;
+        int y = b.WorkArea.Top + (int)Math.Round((b.WorkArea.Height - hPx) * VerticalAnchorFraction);
 
         _lastWidthPx = wPx;
         _lastHeightPx = hPx;
+
         // Instant spawn: stop any fade-out, snap straight to full opacity (alpha 255) with zero fade-in / pop / slide
         _animator.Stop();
         _animator.SetPositionAndSize(x, y, wPx, hPx, behindTaskbar: false, b.MonitorHandle, alpha: 255);
@@ -189,7 +187,6 @@ public sealed partial class OsdOverlayWindow : Window
         _allowClose = true;
         _holdTimer.Stop();
         _animator.Dispose();
-        _acrylic.Dispose();
         Close();
     }
 }

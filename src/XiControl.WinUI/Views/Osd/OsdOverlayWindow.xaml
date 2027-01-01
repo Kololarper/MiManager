@@ -6,7 +6,7 @@
     Title="Mi Manager OSD">
 
     <Grid Background="Transparent">
-        <!-- Single always-dark translucent centered square (no border, pure white monochrome) -->
+        <!-- Single always-dark translucent black-ish square (no blur, no border, pure white monochrome) -->
         <Border
             x:Name="CardBorder"
             Width="184"
@@ -16,7 +16,7 @@
             UseLayoutRounding="True"
             CornerRadius="22"
             BorderThickness="0"
-            Background="#92181822">
+            Background="#CC141418">
 
             <Grid
                 HorizontalAlignment="Stretch"
