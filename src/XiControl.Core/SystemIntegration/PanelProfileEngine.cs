@@ -457,26 +457,70 @@ public static class PanelProfileEngine
         return ApplyLut(BuildPresetLut(id), disableCustom: false);
     }
 
-    /// <summary>Installs and sets a Windows <c>.icc</c> / <c>.icm</c> color profile via <c>mscms.dll</c>.</summary>
+    /// <summary>Installs, associates, and sets a Windows <c>.icc</c> / <c>.icm</c> color profile as default on the internal display via <c>mscms.dll</c>.</summary>
     public static bool InstallAndApplyColorProfile(string profilePath)
     {
         if (string.IsNullOrWhiteSpace(profilePath) || !File.Exists(profilePath))
             return false;
         try
         {
+            string fileName = Path.GetFileName(profilePath);
             if (!InstallColorProfileW(null, profilePath))
             {
-                Log.Write($"PanelProfiles: InstallColorProfileW failed for '{profilePath}' (err={Marshal.GetLastWin32Error()})");
+                int err = Marshal.GetLastWin32Error();
+                // 183 = ERROR_ALREADY_EXISTS (safe to continue and associate/set default)
+                if (err != 183)
+                    Log.Write($"PanelProfiles: InstallColorProfileW failed for '{fileName}' (err={err})");
+            }
+
+            string? deviceKey = GetActiveInternalMonitorDeviceKey();
+            if (string.IsNullOrWhiteSpace(deviceKey))
+            {
+                Log.Write($"PanelProfiles: installed '{fileName}' but could not resolve internal monitor device key");
                 return false;
             }
-            Log.Write($"PanelProfiles: installed ICC profile '{Path.GetFileName(profilePath)}'");
-            return true;
+
+            const uint WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1;
+            const uint CPT_ICC = 0;
+            const uint CPST_RGB_WORKING_SPACE = 0;
+            bool assoc = WcsAssociateColorProfileWithDeviceW(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, fileName, deviceKey);
+            bool setDef = WcsSetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, deviceKey, CPT_ICC, CPST_RGB_WORKING_SPACE, 0, fileName);
+            Log.Write($"PanelProfiles: ICC '{fileName}' -> device='{deviceKey}' assoc={assoc} setDefault={setDef}");
+            return assoc || setDef;
         }
         catch (Exception ex)
         {
-            Log.Write($"PanelProfiles: ICC install error — {ex.Message}");
+            Log.Write($"PanelProfiles: ICC apply error — {ex.Message}");
             return false;
         }
+    }
+
+    private static string? GetActiveInternalMonitorDeviceKey()
+    {
+        try
+        {
+            var disp = new DISPLAY_DEVICEW { cb = Marshal.SizeOf<DISPLAY_DEVICEW>() };
+            for (uint i = 0; EnumDisplayDevicesW(null, i, ref disp, 0); i++)
+            {
+                if ((disp.StateFlags & 0x00000001) == 0) continue; // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
+                var mon = new DISPLAY_DEVICEW { cb = Marshal.SizeOf<DISPLAY_DEVICEW>() };
+                if (EnumDisplayDevicesW(disp.DeviceName, 0, ref mon, 0x00000001 /* EDD_GET_DEVICE_INTERFACE_NAME */) &&
+                    !string.IsNullOrWhiteSpace(mon.DeviceID))
+                {
+                    return mon.DeviceID;
+                }
+                if (EnumDisplayDevicesW(disp.DeviceName, 0, ref mon, 0) &&
+                    !string.IsNullOrWhiteSpace(mon.DeviceKey))
+                {
+                    return mon.DeviceKey;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"PanelProfiles: EnumDisplayDevicesW failed — {ex.Message}");
+        }
+        return null;
     }
 
     private static bool ApplyLut(Lut3DData lut, bool disableCustom)
@@ -499,36 +543,90 @@ public static class PanelProfileEngine
                 return false;
             }
 
-            // Build ctl_pixtx_3dlut_sample_t array (float R, G, B -> 12 bytes each, 4913 samples)
-            int floatCount = lut.RgbTriplets.Length;
-            int dataBytes = floatCount * sizeof(float);
-            lutMem = Marshal.AllocHGlobal(dataBytes);
-            Marshal.Copy(lut.RgbTriplets, 0, lutMem, floatCount);
+            // Locate the first output that exposes a CTL_PIXTX_BLOCK_TYPE_3D_LUT (type=2) block
+            IntPtr targetOut = IntPtr.Zero;
+            uint lutBlockId = 0;
+            uint hwSamples = 0;
+            foreach (IntPtr output in outputs)
+            {
+                if (TryFind3DLutBlock(output, out lutBlockId, out hwSamples))
+                {
+                    targetOut = output;
+                    break;
+                }
+            }
 
-            // Populate ctl_pixtx_block_config_t (Size=0x40, Version=0, BlockId=0, BlockType=3D_LUT(4), Config)
-            const int blockSize = 0x40;
-            blockMem = Marshal.AllocHGlobal(blockSize);
-            for (int i = 0; i < blockSize; i++) Marshal.WriteByte(blockMem, i, 0);
-            Marshal.WriteInt32(blockMem, 0x00, blockSize);
-            Marshal.WriteInt32(blockMem, 0x04, 0); // Version
-            Marshal.WriteInt32(blockMem, 0x08, 0); // BlockId
-            Marshal.WriteInt32(blockMem, 0x0C, 4); // CTL_PIXTX_BLOCK_TYPE_3D_LUT
-            // ThreeDLutConfig: bEnable @ 0x10, NumSamplesPerChannel @ 0x14, pSampleValues @ 0x18
-            Marshal.WriteByte(blockMem, 0x10, disableCustom ? (byte)0 : (byte)1);
-            Marshal.WriteInt32(blockMem, 0x14, lut.Size);
-            Marshal.WriteIntPtr(blockMem, 0x18, lutMem);
+            if (targetOut == IntPtr.Zero)
+            {
+                Log.Write("PanelProfiles: no IGCL display output reports a 3D LUT block");
+                return false;
+            }
 
-            // ctl_pixtx_pipe_set_config_t (Size=0x28, Version=0, OperType=SET_CUSTOM(2), Flags=0, NumBlocks=1, pBlockConfigs)
-            var args = new byte[0x28];
-            BitConverter.TryWriteBytes(args.AsSpan(0x00, 4), args.Length);
-            BitConverter.TryWriteBytes(args.AsSpan(0x08, 4), disableCustom ? 1 : 2); // 1=RestoreDefault, 2=SetCustom
-            BitConverter.TryWriteBytes(args.AsSpan(0x10, 4), 1); // NumBlocks
-            BitConverter.TryWriteBytes(args.AsSpan(0x18, 8), blockMem.ToInt64());
+            if (disableCustom)
+            {
+                var reset = new CtlPixTxPipeSetConfig
+                {
+                    Size = (uint)Marshal.SizeOf<CtlPixTxPipeSetConfig>(),
+                    Version = 0,
+                    OperationType = 1, // CTL_PIXTX_CONFIG_OPERTAION_TYPE_RESTORE_DEFAULT
+                    Flags = 0,
+                    NumBlocks = 0,
+                    pBlockConfigs = IntPtr.Zero,
+                };
+                int rcReset = ctlPixelTransformationSetConfig(targetOut, ref reset);
+                if (rcReset == 0)
+                {
+                    Log.Write("PanelProfiles: restored default display pipeline (Native)");
+                    return true;
+                }
+                Log.Write($"PanelProfiles: restore default failed (0x{rcReset:X8})");
+                return false;
+            }
 
-            int rc = ctlPixelTransformationSetConfig(outputs[0], args);
+            // Convert float RGB triplets to IGCL's ctl_pixtx_3dlut_sample_t (double R, double G, double B)
+            var samples = new double[lut.RgbTriplets.Length];
+            for (int i = 0; i < lut.RgbTriplets.Length; i++)
+                samples[i] = lut.RgbTriplets[i];
+
+            lutMem = Marshal.AllocHGlobal(samples.Length * sizeof(double));
+            Marshal.Copy(samples, 0, lutMem, samples.Length);
+
+            int bsz = Marshal.SizeOf<CtlPixTxBlockConfig>();
+            var block = new CtlPixTxBlockConfig
+            {
+                Size = (uint)bsz,
+                Version = 0,
+                BlockId = lutBlockId,
+                BlockType = 2, // CTL_PIXTX_BLOCK_TYPE_3D_LUT
+                Config = new CtlPixTxConfig
+                {
+                    ThreeDLut = new CtlPixTx3DLutConfig
+                    {
+                        Size = (uint)Marshal.SizeOf<CtlPixTx3DLutConfig>(),
+                        Version = 0,
+                        NumSamplesPerChannel = hwSamples > 0 ? hwSamples : (uint)lut.Size,
+                        pSampleValues = lutMem,
+                    },
+                },
+            };
+
+            blockMem = Marshal.AllocHGlobal(bsz);
+            Marshal.StructureToPtr(block, blockMem, false);
+
+            var set = new CtlPixTxPipeSetConfig
+            {
+                Size = (uint)Marshal.SizeOf<CtlPixTxPipeSetConfig>(),
+                Version = 0,
+                OperationType = 2, // CTL_PIXTX_CONFIG_OPERTAION_TYPE_SET_CUSTOM
+                Flags = 1,         // CTL_PIXTX_PIPE_SET_CONFIG_FLAG_PERSIST_ACROSS_POWER_EVENTS
+                NumBlocks = 1,
+                pBlockConfigs = blockMem,
+            };
+
+            int rc = ctlPixelTransformationSetConfig(targetOut, ref set);
             if (rc == 0)
             {
-                Log.Write($"PanelProfiles: applied 3D LUT '{lut.SourceName}' (disableCustom={disableCustom})");
+                Log.Write($"PanelProfiles: applied 3D LUT '{lut.SourceName}' (blockId={lutBlockId}, samples={block.Config.ThreeDLut.NumSamplesPerChannel})");
                 return true;
             }
             Log.Write($"PanelProfiles: ctlPixelTransformationSetConfig failed (0x{rc:X8}) for '{lut.SourceName}'");
@@ -546,6 +644,168 @@ public static class PanelProfileEngine
             if (api != IntPtr.Zero)
                 try { ctlClose(api); } catch { /* ignore */ }
         }
+    }
+
+    private static bool TryFind3DLutBlock(IntPtr output, out uint blockId, out uint numSamples)
+    {
+        blockId = 0;
+        numSamples = 0;
+        var get = new CtlPixTxPipeGetConfig
+        {
+            Size = (uint)Marshal.SizeOf<CtlPixTxPipeGetConfig>(),
+            Version = 0,
+            QueryType = 0, // CTL_PIXTX_CONFIG_QUERY_TYPE_CAPABILITY
+            InputPixelFormat = new CtlPixTxPixelFormat
+            {
+                Size = (uint)Marshal.SizeOf<CtlPixTxPixelFormat>(),
+                ColorPrimaries = new CtlPixTxColorPrimaries { Size = (uint)Marshal.SizeOf<CtlPixTxColorPrimaries>() },
+            },
+            OutputPixelFormat = new CtlPixTxPixelFormat
+            {
+                Size = (uint)Marshal.SizeOf<CtlPixTxPixelFormat>(),
+                ColorPrimaries = new CtlPixTxColorPrimaries { Size = (uint)Marshal.SizeOf<CtlPixTxColorPrimaries>() },
+            },
+        };
+
+        if (ctlPixelTransformationGetConfig(output, ref get) != 0 || get.NumBlocks == 0)
+            return false;
+
+        int bsz = Marshal.SizeOf<CtlPixTxBlockConfig>();
+        IntPtr mem = Marshal.AllocHGlobal(bsz * (int)get.NumBlocks);
+        try
+        {
+            for (int i = 0; i < (int)get.NumBlocks; i++)
+            {
+                var empty = new CtlPixTxBlockConfig { Size = (uint)bsz };
+                Marshal.StructureToPtr(empty, IntPtr.Add(mem, i * bsz), false);
+            }
+            get.pBlockConfigs = mem;
+            if (ctlPixelTransformationGetConfig(output, ref get) != 0)
+                return false;
+
+            for (int i = 0; i < (int)get.NumBlocks; i++)
+            {
+                var bc = Marshal.PtrToStructure<CtlPixTxBlockConfig>(IntPtr.Add(mem, i * bsz));
+                if (bc.BlockType == 2) // CTL_PIXTX_BLOCK_TYPE_3D_LUT
+                {
+                    blockId = bc.BlockId;
+                    numSamples = bc.Config.ThreeDLut.NumSamplesPerChannel;
+                    return true;
+                }
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(mem);
+        }
+        return false;
+    }
+
+    // Exact Intel IGCL (igcl_api.h) pixel transformation structures
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxColorPrimaries
+    {
+        public uint Size;
+        public byte Version;
+        public double xR, yR, xG, yG, xB, yB, xW, yW;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxPixelFormat
+    {
+        public uint Size;
+        public byte Version;
+        public uint BitsPerColor;
+        [MarshalAs(UnmanagedType.I1)] public bool IsFloat;
+        public int EncodingType;
+        public int ColorSpace;
+        public int ColorModel;
+        public CtlPixTxColorPrimaries ColorPrimaries;
+        public double MaxBrightness;
+        public double MinBrightness;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTx1DLutConfig
+    {
+        public uint Size;
+        public byte Version;
+        public int SamplingType;
+        public uint NumSamplesPerChannel;
+        public uint NumChannels;
+        public IntPtr pSampleValues;
+        public IntPtr pSamplePositions;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTx3DLutConfig
+    {
+        public uint Size;
+        public byte Version;
+        public uint NumSamplesPerChannel;
+        public IntPtr pSampleValues;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxMatrixConfig
+    {
+        public uint Size;
+        public byte Version;
+        public double Pre0, Pre1, Pre2;
+        public double Post0, Post1, Post2;
+        public double M00, M01, M02, M10, M11, M12, M20, M21, M22;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct CtlPixTxConfig
+    {
+        [FieldOffset(0)] public CtlPixTx1DLutConfig OneDLut;
+        [FieldOffset(0)] public CtlPixTx3DLutConfig ThreeDLut;
+        [FieldOffset(0)] public CtlPixTxMatrixConfig Matrix;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxBlockConfig
+    {
+        public uint Size;
+        public byte Version;
+        public uint BlockId;
+        public int BlockType;
+        public CtlPixTxConfig Config;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxPipeGetConfig
+    {
+        public uint Size;
+        public byte Version;
+        public int QueryType;
+        public CtlPixTxPixelFormat InputPixelFormat;
+        public CtlPixTxPixelFormat OutputPixelFormat;
+        public uint NumBlocks;
+        public IntPtr pBlockConfigs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CtlPixTxPipeSetConfig
+    {
+        public uint Size;
+        public byte Version;
+        public int OperationType;
+        public uint Flags;
+        public uint NumBlocks;
+        public IntPtr pBlockConfigs;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DISPLAY_DEVICEW
+    {
+        public int cb;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+        public uint StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
     }
 
     private const int InitArgsSize = 36;
@@ -595,8 +855,20 @@ public static class PanelProfileEngine
     private static extern int ctlEnumerateDisplayOutputs(IntPtr deviceHandle, ref uint count, [Out] IntPtr[]? outputs);
 
     [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int ctlPixelTransformationSetConfig(IntPtr displayOutput, [In] byte[] setConfigArgs);
+    private static extern int ctlPixelTransformationGetConfig(IntPtr displayOutput, ref CtlPixTxPipeGetConfig getConfigArgs);
+
+    [DllImport("ControlLib.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ctlPixelTransformationSetConfig(IntPtr displayOutput, ref CtlPixTxPipeSetConfig setConfigArgs);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICEW lpDisplayDevice, uint dwFlags);
 
     [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool InstallColorProfileW(string? pMachineName, string pProfileName);
+
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool WcsAssociateColorProfileWithDeviceW(uint scope, string pProfileName, string pDeviceName);
+
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool WcsSetDefaultColorProfile(uint scope, string pDeviceName, uint cptColorProfileType, uint cpstColorProfileSubType, uint dwProfileID, string pProfileName);
 }
