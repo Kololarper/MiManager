@@ -447,6 +447,8 @@ public static class PanelProfileEngine
             if (resolvedPath.EndsWith(".icc", StringComparison.OrdinalIgnoreCase) ||
                 resolvedPath.EndsWith(".icm", StringComparison.OrdinalIgnoreCase))
             {
+                // Restore default 3D LUT first so a previous LUT mode doesn't stay stacked on top of sRGB/P3/HDR.
+                _ = ApplyLut(BuildPresetLut(NativeId), disableCustom: true);
                 return InstallAndApplyColorProfile(resolvedPath);
             }
 
@@ -483,7 +485,7 @@ public static class PanelProfileEngine
             const uint WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1;
             const uint CPT_ICC = 0;
             const uint CPST_RGB_WORKING_SPACE = 0;
-            bool assoc = WcsAssociateColorProfileWithDeviceW(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, fileName, deviceKey);
+            bool assoc = WcsAssociateColorProfileWithDevice(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, fileName, deviceKey);
             bool setDef = WcsSetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, deviceKey, CPT_ICC, CPST_RGB_WORKING_SPACE, 0, fileName);
             Log.Write($"PanelProfiles: ICC '{fileName}' -> device='{deviceKey}' assoc={assoc} setDefault={setDef}");
             return assoc || setDef;
@@ -867,7 +869,7 @@ public static class PanelProfileEngine
     private static extern bool InstallColorProfileW(string? pMachineName, string pProfileName);
 
     [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool WcsAssociateColorProfileWithDeviceW(uint scope, string pProfileName, string pDeviceName);
+    private static extern bool WcsAssociateColorProfileWithDevice(uint scope, string pProfileName, string pDeviceName);
 
     [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool WcsSetDefaultColorProfile(uint scope, string pDeviceName, uint cptColorProfileType, uint cpstColorProfileSubType, uint dwProfileID, string pProfileName);
