@@ -33,10 +33,13 @@ public sealed record Lut3DData(int Size, float[] RgbTriplets, string SourceName)
 public static class PanelProfileEngine
 {
     public const string NativeId = "native";
+    public const string SrgbId = "srgb";
+    public const string P3Id = "p3";
     public const string EyeCareId = "eyecare";
     public const string ReadingId = "reading";
     public const string CodingId = "coding";
     public const string VividId = "vivid";
+    public const string HdrId = "hdr";
 
     public static string UserProfilesDirectory => Path.Combine(AppPaths.DataDir, "PanelProfiles");
 
@@ -77,22 +80,15 @@ public static class PanelProfileEngine
     }
 
     /// <summary>
-    /// Discovers built-in mathematical presets plus any user-imported <c>.m3d</c> files in
-    /// <see cref="UserProfilesDirectory"/> (and optionally Xiaomi PC Manager's local <c>modules\svrc\icc</c> folder).
+    /// Returns a clean, deduplicated Xiaomi-style profile list (Native, sRGB, P3, Coding, eBook, Eye Protection, Vivid, HDR).
+    /// Behind the scenes, prefers panel-matched local/Xiaomi <c>.m3d</c> &amp; <c>.icc</c> files over built-in presets,
+    /// without cluttering the dropdown with raw filenames.
     /// </summary>
     public static IReadOnlyList<PanelProfileItem> DiscoverProfiles(string? panelId = null)
     {
-        var list = new List<PanelProfileItem>
-        {
-            new(NativeId, "Native (Default)", "builtin"),
-            new(EyeCareId, "Eye Care", "builtin"),
-            new(ReadingId, "Reading (eBook)", "builtin"),
-            new(CodingId, "Coding", "builtin"),
-            new(VividId, "Vivid", "builtin"),
-        };
-
         string pid = (panelId ?? "").Trim().ToUpperInvariant();
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var m3dFiles = new List<(string Path, string Name, string Source)>();
+        var iccFiles = new List<(string Path, string Name, string Source)>();
 
         void ScanFolder(string folder, string sourceKind)
         {
@@ -100,20 +96,10 @@ public static class PanelProfileEngine
             try
             {
                 foreach (string file in Directory.EnumerateFiles(folder, "*.m3d", SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-                {
-                    string name = Path.GetFileNameWithoutExtension(file);
-                    if (!seenFiles.Add(name)) continue;
-
-                    // Filter out other panels' specific profiles whenever we know our EDID panel ID.
-                    bool isPanelSpecific = name.StartsWith("EBOOK_", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("AMD_EBOOK_", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("Protect01_SDR_", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("Protect99_SDR_", StringComparison.OrdinalIgnoreCase);
-                    if (isPanelSpecific && !string.IsNullOrEmpty(pid) && !name.Contains(pid, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    list.Add(new PanelProfileItem($"file:{file}", name.Replace('_', ' '), sourceKind, file));
-                }
+                    m3dFiles.Add((file, Path.GetFileNameWithoutExtension(file), sourceKind));
+                foreach (string ext in new[] { "*.icc", "*.icm" })
+                    foreach (string file in Directory.EnumerateFiles(folder, ext, SearchOption.TopDirectoryOnly).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                        iccFiles.Add((file, Path.GetFileNameWithoutExtension(file), sourceKind));
             }
             catch (Exception ex)
             {
@@ -121,12 +107,123 @@ public static class PanelProfileEngine
             }
         }
 
-        // 1. User-imported folder takes top priority
+        // User-imported folder takes priority over Xiaomi PC Manager's install folder
         ScanFolder(UserProfilesDirectory, "local");
-
-        // 2. Auto-detect Xiaomi PC Manager's local profiles if installed on the user's machine
         foreach (string candidate in GetXiaomiIccCandidates())
             ScanFolder(candidate, "xiaomi");
+
+        var matchedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        (string Path, string Source)? PickM3d(params Func<string, bool>[] predicates)
+        {
+            foreach (var pred in predicates)
+            {
+                var hit = m3dFiles.FirstOrDefault(f => pred(f.Name));
+                if (hit.Path is not null)
+                {
+                    matchedPaths.Add(hit.Path);
+                    return (hit.Path, hit.Source);
+                }
+            }
+            return null;
+        }
+
+        (string Path, string Source)? PickIcc(params Func<string, bool>[] predicates)
+        {
+            foreach (var pred in predicates)
+            {
+                var hit = iccFiles.FirstOrDefault(f => pred(f.Name));
+                if (hit.Path is not null)
+                {
+                    matchedPaths.Add(hit.Path);
+                    return (hit.Path, hit.Source);
+                }
+            }
+            return null;
+        }
+
+        bool IsOtherPanel(string name)
+        {
+            bool isPanelSpecific = name.StartsWith("EBOOK_", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("AMD_EBOOK_", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Protect01_SDR_", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Protect99_SDR_", StringComparison.OrdinalIgnoreCase);
+            return isPanelSpecific && !string.IsNullOrEmpty(pid) && !name.Contains(pid, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Resolve panel-specific Xiaomi/local files behind each clean mode name
+        var srgbHit = PickIcc(
+            n => n.Contains("D65P3TosRGBCali", StringComparison.OrdinalIgnoreCase),
+            n => n.Equals("xiaomi_sRGB_base", StringComparison.OrdinalIgnoreCase),
+            n => n.Contains("sRGB_base", StringComparison.OrdinalIgnoreCase),
+            n => n.Contains("sRGB", StringComparison.OrdinalIgnoreCase));
+
+        var p3Hit = PickIcc(
+            n => n.Equals("xiaomi_D65P3_base", StringComparison.OrdinalIgnoreCase),
+            n => n.Contains("D65P3", StringComparison.OrdinalIgnoreCase));
+
+        var codingHit = PickM3d(
+            n => n.Equals("Coding", StringComparison.OrdinalIgnoreCase),
+            n => n.Contains("Coding", StringComparison.OrdinalIgnoreCase) && !n.StartsWith("AMD_", StringComparison.OrdinalIgnoreCase));
+
+        var ebookHit = PickM3d(
+            n => !string.IsNullOrEmpty(pid) && n.Equals($"EBOOK_{pid}", StringComparison.OrdinalIgnoreCase),
+            n => !string.IsNullOrEmpty(pid) && n.Contains("EBOOK", StringComparison.OrdinalIgnoreCase) && n.Contains(pid, StringComparison.OrdinalIgnoreCase));
+
+        var eyeHit = PickM3d(
+            n => !string.IsNullOrEmpty(pid) && n.Equals($"Protect01_SDR_{pid}", StringComparison.OrdinalIgnoreCase),
+            n => !string.IsNullOrEmpty(pid) && n.Equals($"Protect00_SDR_{pid}", StringComparison.OrdinalIgnoreCase),
+            n => n.Equals("Protect00_SDR_Intel", StringComparison.OrdinalIgnoreCase),
+            n => !string.IsNullOrEmpty(pid) && n.Contains("Protect", StringComparison.OrdinalIgnoreCase) && n.Contains(pid, StringComparison.OrdinalIgnoreCase));
+
+        var hdrHit = !string.IsNullOrEmpty(pid)
+            ? PickIcc(n => n.Equals($"{pid}_HDR", StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        // Also mark known generic variants matched/ignored so they never clutter the dropdown
+        foreach (var f in m3dFiles)
+        {
+            if (f.Name.StartsWith("Protect", StringComparison.OrdinalIgnoreCase) ||
+                f.Name.StartsWith("EBOOK_", StringComparison.OrdinalIgnoreCase) ||
+                f.Name.StartsWith("AMD_", StringComparison.OrdinalIgnoreCase))
+                matchedPaths.Add(f.Path);
+        }
+
+        var list = new List<PanelProfileItem>
+        {
+            new(NativeId, "Native", "builtin"),
+        };
+
+        if (srgbHit is { } srgb)
+            list.Add(new(SrgbId, "sRGB", srgb.Source, srgb.Path));
+        if (p3Hit is { } p3)
+            list.Add(new(P3Id, "P3", p3.Source, p3.Path));
+
+        list.Add(codingHit is { } cod
+            ? new(CodingId, "Coding", cod.Source, cod.Path)
+            : new(CodingId, "Coding", "builtin"));
+
+        list.Add(ebookHit is { } eb
+            ? new(ReadingId, "eBook", eb.Source, eb.Path)
+            : new(ReadingId, "eBook", "builtin"));
+
+        list.Add(eyeHit is { } eye
+            ? new(EyeCareId, "Eye Protection", eye.Source, eye.Path)
+            : new(EyeCareId, "Eye Protection", "builtin"));
+
+        list.Add(new(VividId, "Vivid", "builtin"));
+
+        if (hdrHit is { } hdr)
+            list.Add(new(HdrId, "HDR", hdr.Source, hdr.Path));
+
+        // Append any truly custom user-added .m3d files that don't match known Xiaomi patterns
+        var seenCustom = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in m3dFiles)
+        {
+            if (matchedPaths.Contains(f.Path) || IsOtherPanel(f.Name)) continue;
+            if (!seenCustom.Add(f.Name)) continue;
+            list.Add(new($"file:{f.Path}", f.Name.Replace('_', ' '), f.Source, f.Path));
+        }
 
         return list;
     }
@@ -321,8 +418,9 @@ public static class PanelProfileEngine
     }
 
     /// <summary>
-    /// Applies a profile ID (<c>"native"</c>, built-in preset ID, or <c>"file:&lt;path.m3d&gt;"</c>)
-    /// to the active Intel display output via IGCL <c>ctlPixelTransformationSetConfig</c>.
+    /// Applies a clean mode ID (<c>"native"</c>, <c>"srgb"</c>, <c>"p3"</c>, <c>"coding"</c>, <c>"reading"</c>,
+    /// <c>"eyecare"</c>, <c>"vivid"</c>, <c>"hdr"</c>) or custom <c>"file:&lt;path.m3d&gt;"</c>.
+    /// Automatically prefers panel-matched local/Xiaomi <c>.m3d</c> / <c>.icc</c> files behind the scenes.
     /// </summary>
     public static bool ApplyProfile(string profileId)
     {
@@ -330,23 +428,33 @@ public static class PanelProfileEngine
         if (string.Equals(id, NativeId, StringComparison.OrdinalIgnoreCase))
             return ApplyLut(BuildPresetLut(NativeId), disableCustom: true);
 
-        Lut3DData? lut;
         if (id.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
             string filePath = id[5..];
-            lut = ParseM3dFile(filePath);
-            if (lut is null)
+            var customLut = ParseM3dFile(filePath);
+            if (customLut is null)
             {
                 Log.Write($"PanelProfiles: could not load .m3d file '{filePath}'");
                 return false;
             }
-        }
-        else
-        {
-            lut = BuildPresetLut(id);
+            return ApplyLut(customLut, disableCustom: false);
         }
 
-        return ApplyLut(lut, disableCustom: false);
+        string panelId = ReadInternalPanelId();
+        var item = DiscoverProfiles(panelId).FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (item?.FilePath is { Length: > 0 } resolvedPath && File.Exists(resolvedPath))
+        {
+            if (resolvedPath.EndsWith(".icc", StringComparison.OrdinalIgnoreCase) ||
+                resolvedPath.EndsWith(".icm", StringComparison.OrdinalIgnoreCase))
+            {
+                return InstallAndApplyColorProfile(resolvedPath);
+            }
+
+            if (ParseM3dFile(resolvedPath) is { } localLut)
+                return ApplyLut(localLut, disableCustom: false);
+        }
+
+        return ApplyLut(BuildPresetLut(id), disableCustom: false);
     }
 
     /// <summary>Installs and sets a Windows <c>.icc</c> / <c>.icm</c> color profile via <c>mscms.dll</c>.</summary>

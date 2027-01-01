@@ -795,19 +795,17 @@ internal static class PerfAndDisplayPages
             for (int i = 0; i < discoveredProfiles.Count; i++)
             {
                 var p = discoveredProfiles[i];
-                string label = p.SourceKind switch
+                string label = p.Id switch
                 {
-                    "xiaomi" => $"{p.DisplayName} (Xiaomi)",
-                    "local" => $"{p.DisplayName} (Local)",
-                    _ => p.Id switch
-                    {
-                        "native" => ForkLoc.T("ext.display.panel.native"),
-                        "eyecare" => ForkLoc.T("ext.display.panel.eyecare"),
-                        "reading" => ForkLoc.T("ext.display.panel.reading"),
-                        "coding" => ForkLoc.T("ext.display.panel.coding"),
-                        "vivid" => ForkLoc.T("ext.display.panel.vivid"),
-                        _ => p.DisplayName,
-                    },
+                    "native" => ForkLoc.T("ext.display.panel.native"),
+                    "srgb" => "sRGB",
+                    "p3" => "P3",
+                    "eyecare" => ForkLoc.T("ext.display.panel.eyecare"),
+                    "reading" => ForkLoc.T("ext.display.panel.reading"),
+                    "coding" => ForkLoc.T("ext.display.panel.coding"),
+                    "vivid" => ForkLoc.T("ext.display.panel.vivid"),
+                    "hdr" => "HDR",
+                    _ => p.DisplayName,
                 };
                 profileCombo.Items.Add(label);
                 if (string.Equals(p.Id, selectedId, StringComparison.OrdinalIgnoreCase))
@@ -860,7 +858,7 @@ internal static class PerfAndDisplayPages
         {
             string dir = XiControl.SystemIntegration.PanelProfileEngine.UserProfilesDirectory;
             Directory.CreateDirectory(dir);
-            DesktopLaunchService.OpenUrl(dir);
+            DesktopLaunchService.OpenFolder(dir);
         };
         var panelGuideBtn = new Button { Content = ForkLoc.T("ext.display.panel.guide") };
         panelGuideBtn.Click += (_, _) =>
