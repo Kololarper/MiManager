@@ -7,10 +7,9 @@
     <AssemblyName>MiHardwareService</AssemblyName>
     <AssemblyTitle>Mi Hardware Service</AssemblyTitle>
     <Product>Mi Manager</Product>
-    <Version>0.11.6</Version>
+    <Version>0.11.7</Version>
     <ApplicationIcon>Assets\mi-hardware-service.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Platforms>x64</Platforms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -19,7 +18,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.Threading.AccessControl" Version="8.0.0" />
-    <ProjectReference Include="..\XiControl.Core\XiControl.Core.csproj" />
+    <ProjectReference Include="..\MiManager.Core\MiManager.Core.csproj" />
   </ItemGroup>
 
 </Project>

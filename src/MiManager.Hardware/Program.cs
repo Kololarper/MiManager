@@ -1,15 +1,15 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
-using XiControl.Contracts;
-using XiControl.Diagnostics;
-using XiControl.Extensions;
-using XiControl.SystemIntegration;
+using MiManager.Contracts;
+using MiManager.Diagnostics;
+using MiManager.Extensions;
+using MiManager.SystemIntegration;
 
 namespace MiManager.Hardware;
 
 /// <summary>
 /// Headless, zero-WinUI, zero-network elevated interactive-session daemon (MMHP).
-/// Hosts <c>XiControlHost</c> / <c>UnifiedTelemetryHub</c> inside <c>InProcessHardwareBackend</c>
+/// Hosts <c>MiManagerHost</c> / <c>UnifiedTelemetryHub</c> inside <c>InProcessHardwareBackend</c>
 /// and exposes typed, ACL-protected Named Pipe IPC to the unelevated <c>MiManager.exe</c> GUI.
 /// </summary>
 internal static class Program

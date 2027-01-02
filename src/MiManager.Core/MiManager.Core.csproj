@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>MiManager</RootNamespace>
+    <AssemblyName>MiManager.Core</AssemblyName>
+    <Version>0.11.7</Version>
+    <Product>Mi Manager</Product>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiManager.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" />
+    <PackageReference Include="Svg" Version="3.4.7" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="System.Windows.Extensions" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Tray\*.svg" LogicalName="svg.%(Filename).svg" />
+    <EmbeddedResource Include="Assets\Sound\*.wav" LogicalName="sound.%(Filename).wav" />
+    <EmbeddedResource Include="Localization\lang\*.json" LogicalName="lang.%(Filename).json" />
+    <EmbeddedResource Include="Localization\ext\*.json" LogicalName="extlang.%(Filename).json" />
+  </ItemGroup>
+
+</Project>

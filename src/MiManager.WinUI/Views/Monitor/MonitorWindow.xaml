@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="MiManager.WinUI.Views.Monitor.MonitorWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Mi Manager Monitor">
+
+    <Grid Background="Transparent" KeyDown="OnRootKeyDown">
+        <Border
+            x:Name="RootBorder"
+            Background="Transparent"
+            BorderThickness="1"
+            CornerRadius="12"
+            PointerPressed="OnDragPointerPressed"
+            PointerMoved="OnDragPointerMoved"
+            PointerReleased="OnDragPointerReleased"
+            DoubleTapped="OnRootDoubleTapped"
+            RightTapped="OnRootRightTapped">
+
+            <Border.ContextFlyout>
+                <MenuFlyout x:Name="MonitorContextMenu" />
+            </Border.ContextFlyout>
+
+            <Grid RowDefinitions="Auto,Auto">
+                <!-- Header Bar (Hidden in ultra-compact single-metric pill mode) -->
+                <Grid
+                    x:Name="HeaderBar"
+                    Grid.Row="0"
+                    Padding="14,8,8,4"
+                    ColumnDefinitions="*,Auto,Auto,Auto"
+                    ColumnSpacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ContentPresenter x:Name="HeaderIconHost" VerticalAlignment="Center" />
+                        <TextBlock
+                            x:Name="TitleText"
+                            FontFamily="Segoe UI Variable Text, Segoe UI"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button
+                        x:Name="PinButton"
+                        Grid.Column="1"
+                        Width="26"
+                        Height="26"
+                        Padding="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="6"
+                        Click="OnPinClicked">
+                        <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="12" />
+                    </Button>
+
+                    <Button
+                        x:Name="CycleViewButton"
+                        Grid.Column="2"
+                        Width="26"
+                        Height="26"
+                        Padding="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="6"
+                        Click="OnCycleViewClicked">
+                        <FontIcon x:Name="CycleIcon" Glyph="&#xE8A9;" FontSize="12" />
+                    </Button>
+
+                    <Button
+                        x:Name="CloseButton"
+                        Grid.Column="3"
+                        Width="26"
+                        Height="26"
+                        Padding="0"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="6"
+                        Click="OnCloseClicked">
+                        <FontIcon x:Name="CloseIcon" Glyph="&#xE711;" FontSize="11" />
+                    </Button>
+                </Grid>
+
+                <!-- Persistent Views Host (Never cleared on ticks -> 0 flicker) -->
+                <Grid x:Name="ContentHost" Grid.Row="1">
+                    <!-- 1. Windows 11 Task Manager-inspired Thumbnail Graph Stack -->
+                    <StackPanel x:Name="FullViewPanel" Spacing="0">
+                        <StackPanel x:Name="FullRowsPanel" Padding="8,2,8,2" Spacing="1" />
+                        <Grid
+                            x:Name="FullFooterBar"
+                            Height="26"
+                            Padding="14,0,14,6"
+                            ColumnDefinitions="*,Auto">
+                            <TextBlock
+                                x:Name="ModeStatusText"
+                                FontFamily="Segoe UI Variable Text, Segoe UI"
+                                FontSize="11"
+                                VerticalAlignment="Center"
+                                TextTrimming="CharacterEllipsis" />
+                            <StackPanel
+                                Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="5"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                                <FontIcon x:Name="FooterBattIcon" Glyph="&#xE83F;" FontSize="11.5" VerticalAlignment="Center" />
+                                <TextBlock
+                                    x:Name="FooterBattText"
+                                    FontFamily="Segoe UI Variable Text, Segoe UI"
+                                    Typography.NumeralAlignment="Tabular"
+                                    FontSize="11"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- 2. Medium 3x2 Quick-Settings-Style Elevated Tiles Grid -->
+                    <Grid
+                        x:Name="MiniViewPanel"
+                        Padding="12,2,12,12"
+                        Visibility="Collapsed">
+                        <Grid
+                            x:Name="MiniChipsGrid"
+                            ColumnSpacing="6"
+                            RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 3. Auto-Sized Compact Single-Metric Pill View -->
+                    <Grid
+                        x:Name="CompactViewPanel"
+                        Height="36"
+                        Padding="12,0,12,0"
+                        Visibility="Collapsed">
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="7"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                            <ContentPresenter x:Name="CompactIconHost" VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="CompactValueText"
+                                FontFamily="Segoe UI Variable Text, Segoe UI"
+                                Typography.NumeralAlignment="Tabular"
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

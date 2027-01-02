@@ -20,7 +20,8 @@ try {
 
     if (-not $SkipAppPublish) {
         Write-Host '[1/5] Publishing Mi Manager GUI & Hardware Daemon (Release x64)...' -ForegroundColor Cyan
-        dotnet publish 'src\XiControl.WinUI\XiControl.WinUI.csproj' -c Release -r win-x64 -o $publishDir --no-self-contained
+        if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
+        dotnet publish 'src\MiManager.WinUI\MiManager.WinUI.csproj' -c Release -r win-x64 -o $publishDir --no-self-contained
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish for Mi Manager GUI failed with exit code $LASTEXITCODE" }
         dotnet publish 'src\MiManager.Hardware\MiManager.Hardware.csproj' -c Release -r win-x64 -o $publishDir --no-self-contained
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish for Mi Hardware Service failed with exit code $LASTEXITCODE" }
@@ -41,7 +42,7 @@ try {
 
     $appVersion = (Get-Item $exePath).VersionInfo.ProductVersion
     if (-not [string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = $appVersion.Split('+')[0] }
-    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.11.6' }
+    if ([string]::IsNullOrWhiteSpace($appVersion)) { $appVersion = '0.11.7' }
 
     Write-Host '[2/5] Packing payload.zip (excluding *.pdb)...' -ForegroundColor Cyan
     if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }

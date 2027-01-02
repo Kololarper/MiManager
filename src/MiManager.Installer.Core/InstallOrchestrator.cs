@@ -7,13 +7,15 @@ public sealed class InstallOrchestrator
     public const string StateFileName = "install-state.json";
     public const string SetupCopyFileName = "MiManager-Setup.exe";
 
+    private const string LegacyCoreDllName = "XiControl.Core.dll";
+
     private static readonly string[] CriticalAppFiles =
     [
         "MiManager.exe",
         "MiManager.dll",
         "MiManager.pri",
         "MiHardwareService.exe",
-        "XiControl.Core.dll",
+        "MiManager.Core.dll",
         "App.xbf"
     ];
 
@@ -117,7 +119,8 @@ public sealed class InstallOrchestrator
         string exePath = Path.Combine(candidateDir, "MiManager.exe");
         bool hasExe = File.Exists(exePath);
         var missing = CriticalAppFiles
-            .Where(f => !File.Exists(Path.Combine(candidateDir, f)))
+            .Where(f => !File.Exists(Path.Combine(candidateDir, f)) &&
+                        !(f == "MiManager.Core.dll" && File.Exists(Path.Combine(candidateDir, LegacyCoreDllName))))
             .ToArray();
 
         string? version = state?.Version;
@@ -828,6 +831,7 @@ public sealed class InstallOrchestrator
         else
         {
             foreach (string f in CriticalAppFiles) filesToRemove.Add(f);
+            filesToRemove.Add(LegacyCoreDllName);
             filesToRemove.Add(SetupCopyFileName);
             try
             {

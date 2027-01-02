@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/XiControl.WinUI/Assets/mi-manager.png" alt="Mi Manager" width="96" height="96" />
+<img src="src/MiManager.WinUI/Assets/mi-manager.png" alt="Mi Manager" width="96" height="96" />
 
 # Mi Manager
 
@@ -56,16 +56,16 @@ If the class is found, the interface is present. Supported features depend on yo
 
 | Icon | Category | What's included |
 | :---: | :--- | :--- |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/home.svg" width="22" alt="Home" /> | **Dashboard Home** | Customizable drag-and-drop dashboard cards, live device hero section, contextual recommendations with dismissal, and quick power controls. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/battery.svg" width="22" alt="Battery" /> | **Battery & Care** | Charge threshold limit (`40%–80% / 100%`), Travel Mode, PD adapter wattage OSD, battery health readout, and software alert fallback when firmware doesn't support limits. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/performance.svg" width="22" alt="Performance" /> | **Performance & Energy Saver** | Eco / Quiet / Auto / Turbo / Full Speed mode switching, per-source visibility, startup strategy, and bidirectional **Windows Energy Saver ↔ Eco Mode** synchronization. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/display.svg" width="22" alt="Display" /> | **Display & Brightness** | Brightness cap, Ambient Light Sensor auto-brightness with interactive curve editor, per-source brightness memory, and internal panel refresh-rate switching (`60/120 Hz`). |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/touchpad.svg" width="22" alt="Touchpad" /> | **Touchpad & Gestures** | Touchpad HID toggle, edge sliders, haptics settings, bottom dead zone, force press actions, and **five-finger pinch to screenshot**. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/keys.svg" width="22" alt="Keys" /> | **Keys & Shortcuts** | Remap the `Mi`, Copilot/AI, Projection, Settings, and custom keys with built-in Windows actions or custom commands. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/personalization.svg" width="22" alt="Personalization" /> | **Personalization & Quick Settings** | Windows 11 `Win+A`-style Acrylic Quick Settings flyout with drag-and-drop customization, Light/Dark/System themes, and **5 languages** (`EN`, `RU`, `ZH`, `ES`, `FR`). |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/osd.svg" width="22" alt="OSD" /> | **OSDs & Monitor** | Compact Acrylic OSD overlays with position-aware animations, plus a resizable live telemetry Monitor widget and optional tray metric icon. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/system.svg" width="22" alt="System" /> | **System & Reset** | Autostart, **Quick Share** integration (Google & Samsung), OEM driver/service management, **Reset all settings**, and **Factory Reset** with system-recovery safety. |
-| <img src="src/XiControl.WinUI/Assets/Icons/Color/developer.svg" width="22" alt="Developer Options" /> | **Developer Options & Debug Mode** | Accessible from **About** (optionally pinned to the sidebar). Manual capability overrides (`Automatic` / `Force enabled` / `Force disabled`) with yellow warning indicators, live diagnostics, per-feature tests, UI simulation, and exportable reports. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/home.svg" width="22" alt="Home" /> | **Dashboard Home** | Customizable drag-and-drop dashboard cards, live device hero section, contextual recommendations with dismissal, and quick power controls. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/battery.svg" width="22" alt="Battery" /> | **Battery & Care** | Charge threshold limit (`40%–80% / 100%`), Travel Mode, PD adapter wattage OSD, battery health readout, and software alert fallback when firmware doesn't support limits. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/performance.svg" width="22" alt="Performance" /> | **Performance & Energy Saver** | Eco / Quiet / Auto / Turbo / Full Speed mode switching, per-source visibility, startup strategy, and bidirectional **Windows Energy Saver ↔ Eco Mode** synchronization. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/display.svg" width="22" alt="Display" /> | **Display & Brightness** | Brightness cap, Ambient Light Sensor auto-brightness with interactive curve editor, per-source brightness memory, Panel Profiles (Intel IGCL 3D LUT & ICC), and internal panel refresh-rate switching (`60/120 Hz`). |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/touchpad.svg" width="22" alt="Touchpad" /> | **Touchpad & Gestures** | Touchpad HID toggle, edge sliders, haptics settings, bottom dead zone, force press actions, and **five-finger pinch to screenshot**. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/keys.svg" width="22" alt="Keys" /> | **Keys & Shortcuts** | Remap the `Mi`, Copilot/AI, Projection, Settings, and custom keys with built-in Windows actions or custom commands. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/personalization.svg" width="22" alt="Personalization" /> | **Personalization & Quick Settings** | Windows 11 `Win+A`-style Acrylic Quick Settings flyout with drag-and-drop customization, Cleaning Mode (`2:00` input lock), Light/Dark/System themes, and **18 languages**. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/osd.svg" width="22" alt="OSD" /> | **OSDs & Monitor** | Minimal centered dark translucent OSD overlays with 43 custom pure-vector SVGs, plus a resizable live telemetry Monitor widget and optional tray metric icon. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/system.svg" width="22" alt="System" /> | **System & Reset** | Autostart, **Quick Share** integration (Google & Samsung), OEM driver/service management, **Reset all settings**, and **Factory Reset** with system-recovery safety. |
+| <img src="src/MiManager.WinUI/Assets/Icons/Color/developer.svg" width="22" alt="Developer Options" /> | **Developer Options & Debug Mode** | Accessible from **About** (optionally pinned to the sidebar). Manual capability overrides (`Automatic` / `Force enabled` / `Force disabled`) with yellow warning indicators, live diagnostics, per-feature tests, UI simulation, and exportable reports. |
 
 ---
 
@@ -74,18 +74,18 @@ If the class is found, the interface is present. Supported features depend on yo
 Mi Manager uses a **two-process architecture** for cleaner privilege separation and reliability:
 
 ```text
-MiManager.exe (unelevated WinUI 3 GUI — asInvoker)
+MiManager.exe (unelevated WinUI 3 GUI — asInvoker, src/MiManager.WinUI)
         │
         │  ACL-protected local Named Pipe IPC
         ▼
-MiHardwareService.exe (elevated interactive Scheduled Task)
+MiHardwareService.exe (elevated interactive Scheduled Task, src/MiManager.Hardware)
         │
-        └── XiControl.Core  ──►  upstream/ (untouched Oksion/XiControl submodule)
+        └── MiManager.Core (unified WMI/MIFS hardware, config, telemetry & IPC core)
 ```
 
 - **`MiManager.exe`** — Handles Settings, Home, Quick Settings, Monitor, OSDs, and System Tray with no permanent admin elevation.
 - **`MiHardwareService.exe`** — Headless elevated background process hosting WMI/MIFS hardware access, telemetry (`UnifiedTelemetryHub`), Energy Saver sync, and the system recovery journal (`system-recovery.json`).
-- **`upstream/`** — Original [Oksion/XiControl](https://github.com/Oksion/XiControl) source stays completely untouched as a Git submodule. See [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).
+- **`docs/hardware/`** — Hardware WMI/MIFS/EC protocol reverse-engineering reference docs originally authored by [Oksion/XiControl](https://github.com/Oksion/XiControl).
 - **`hardware-capabilities.json`** — Caches detected hardware capabilities (`Supported` / `Unsupported` / `Unknown`) per hardware/firmware fingerprint. `Unknown` features remain usable with a neutral info icon, and manual overrides never bypass the required `MiCommonInterface` compatibility check.
 
 ---
@@ -106,12 +106,12 @@ Requires **Windows 10/11 x64** and the **.NET 8 SDK**.
 
 ```powershell
 # Restore & build Release x64
-dotnet restore XiControl.sln
-dotnet build src/MiManager.Hardware/MiManager.Hardware.csproj -c Release -p:Platform=x64
-dotnet build src/XiControl.WinUI/XiControl.WinUI.csproj -c Release -p:Platform=x64
+dotnet restore MiManager.sln
+dotnet build MiManager.sln -c Release
 
 # Run tests
-dotnet test tests/XiControl.Core.Tests/XiControl.Core.Tests.csproj -c Release
+dotnet test tests/MiManager.Core.Tests/MiManager.Core.Tests.csproj -c Release
+dotnet test tests/MiManager.Installer.Tests/MiManager.Installer.Tests.csproj -c Release
 
 # Build standalone installer (outputs dist/MiManager-Setup.exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-installer.ps1

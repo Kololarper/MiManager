@@ -8,8 +8,8 @@
     <AssemblyName>MiManager-Setup</AssemblyName>
     <AssemblyTitle>Mi Manager Setup</AssemblyTitle>
     <Product>Mi Manager Setup</Product>
-    <Version>0.11.6</Version>
-    <ApplicationIcon>..\XiControl.WinUI\Assets\mi-manager.ico</ApplicationIcon>
+    <Version>0.11.7</Version>
+    <ApplicationIcon>..\MiManager.WinUI\Assets\mi-manager.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="..\XiControl.WinUI\Assets\mi-manager.png" Link="Assets\mi-manager.png" />
+    <Resource Include="..\MiManager.WinUI\Assets\mi-manager.png" Link="Assets\mi-manager.png" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('Payload\payload.zip')">

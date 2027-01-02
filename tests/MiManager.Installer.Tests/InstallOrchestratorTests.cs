@@ -721,7 +721,7 @@ public sealed class InstallOrchestratorTests : IDisposable
                 AddEntry(zip, "MiManager.dll", "dll-content");
                 AddEntry(zip, "MiManager.pri", "pri-content");
                 AddEntry(zip, "MiHardwareService.exe", "mmhp-content");
-                AddEntry(zip, "XiControl.Core.dll", "core-content");
+                AddEntry(zip, "MiManager.Core.dll", "core-content");
                 AddEntry(zip, "App.xbf", "xbf-content");
                 for (int i = 0; i < extraFiles; i++)
                     AddEntry(zip, $"Assets/extra_{i}.dat", $"extra-{i}");

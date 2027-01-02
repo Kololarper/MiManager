@@ -265,7 +265,7 @@ public sealed class Phase5InstallerTests : IDisposable
         dir.Should().NotBeNull();
 
         string script = File.ReadAllText(Path.Combine(dir!.FullName, "tools", "build-installer.ps1"));
-        script.Should().Contain("XiControl.WinUI.csproj");
+        script.Should().Contain("MiManager.WinUI.csproj");
         script.Should().Contain("MiManager.Hardware.csproj");
         script.Should().Contain("MiManager_MMHP_{UserSid}");
         script.Should().Contain("MiHardwareService.exe");
